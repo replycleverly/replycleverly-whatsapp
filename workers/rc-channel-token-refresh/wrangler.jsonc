@@ -1,0 +1,48 @@
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "rc-channel-token-refresh",
+	"main": "src/index.ts",
+	"compatibility_date": "2026-07-06",
+	"observability": {
+		"enabled": true,
+		"head_sampling_rate": 1
+	},
+	"triggers": {
+		// Every 6 hours, on the hour. TikTok access tokens live 24 hours, so this
+		// leaves three spare runs before a missed one could let a token lapse.
+		// ≥1h-interval schedules get the 15-minute CPU tier; the loop is I/O-bound
+		// anyway — the worker's own RUN_BUDGET_MS guards wall time.
+		// Plus every 15 minutes for YouTube only: Google access tokens live one
+		// hour and the widget worker's comment poller reads the Vault copy.
+		// Keep in sync with YOUTUBE_CRON in src/index.ts.
+		"crons": [
+			"0 */6 * * *",
+			"*/15 * * * *"
+		]
+	},
+	"env": {
+		"dev": {
+			"vars": {
+				"APP_URL": "https://replycleverly.xyz"
+			},
+			"preview_urls": false,
+			"workers_dev": false
+		},
+		"staging": {
+			"vars": {
+				"APP_URL": "https://app.replycleverly.xyz"
+			},
+			"preview_urls": false,
+			"workers_dev": false
+		},
+		"production": {
+			"vars": {
+				"APP_URL": "https://app.replycleverly.com"
+			},
+			"preview_urls": false,
+			"workers_dev": false
+		}
+	}
+	// Secrets (pushed by .github/workflows/deploy-channel-token-refresh.yml):
+	//   CRON_SECRET — must match the dashboard's CRON_SECRET env
+}

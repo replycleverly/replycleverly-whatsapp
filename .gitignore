@@ -1,0 +1,92 @@
+# See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
+
+# dependencies
+/node_modules
+/.pnp
+.pnp.*
+.yarn/*
+!.yarn/patches
+!.yarn/plugins
+!.yarn/releases
+!.yarn/versions
+
+# testing
+/coverage
+
+# next.js
+/.next/
+/out/
+
+# production
+/build
+
+# misc
+.DS_Store
+*.pem
+
+# debug
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+
+# env files (can opt-in for committing if needed)
+.env*.local
+.env
+
+# vercel
+.vercel
+
+# typescript
+*.tsbuildinfo
+next-env.d.ts
+
+# worker
+workers/*/node_modules/
+workers/*/*.env
+workers/*/.wrangler/
+workers/*/.env.bak*
+
+# cloud run
+# ---------------------------------------------------------------------------
+# Environment & secrets
+# ---------------------------------------------------------------------------
+cloud-run/*/.env
+cloud-run/*/.env.bak*
+
+# ---------------------------------------------------------------------------
+# Virtual environment
+# ---------------------------------------------------------------------------
+cloud-run/*/venv/
+cloud-run/*/.venv/
+cloud-run/*/env/
+cloud-run/*/.env/
+
+# ---------------------------------------------------------------------------
+# IDEs & editors
+# ---------------------------------------------------------------------------
+cloud-run/*/.vscode/
+cloud-run/*/.idea/
+cloud-run/*/*.swp
+cloud-run/*/*.swo
+cloud-run/*/.DS_Store
+
+# ---------------------------------------------------------------------------
+# Testing & coverage
+# ---------------------------------------------------------------------------
+cloud-run/*/.pytest_cache/
+cloud-run/*/.coverage
+cloud-run/*/htmlcov/
+
+# ---------------------------------------------------------------------------
+# Logs
+# ---------------------------------------------------------------------------
+cloud-run/*/*.log
+
+scripts/env.txt
+# Built widget bundle (published to R2 via CI, not committed)
+widget/dist/
+
+# supabase cli
+/supabase/.temp
+/supabase/.branches

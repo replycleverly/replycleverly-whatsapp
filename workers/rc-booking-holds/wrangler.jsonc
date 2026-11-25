@@ -1,0 +1,53 @@
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "rc-booking-holds",
+	"main": "src/index.ts",
+	"compatibility_date": "2026-07-06",
+	"observability": {
+		"enabled": true,
+		"head_sampling_rate": 1
+	},
+	"triggers": {
+		// Every 15 minutes. Unlike the daily crons in this repo, the thing being
+		// cleaned up has a ~10-minute lifetime, so a daily sweep would leave
+		// phantom holds visible in the dashboard for most of a day.
+		//
+		// It is only 15 and not 5 because this is a BACKSTOP: the booking paths
+		// already ignore and clear expired holds themselves (see src/index.ts), so
+		// what is left here is cosmetic tidying of calendars nobody is booking
+		// against. Sub-hourly schedules get the shorter CPU tier, which is ample —
+		// a normal run is one UPDATE releasing a handful of rows.
+		"crons": [
+			"*/15 * * * *"
+		]
+	},
+	"env": {
+		"dev": {
+			"vars": {
+				"APP_URL": "https://replycleverly.xyz"
+			},
+			"preview_urls": false,
+			"workers_dev": false
+		},
+		"staging": {
+			"vars": {
+				"APP_URL": "https://app.replycleverly.xyz"
+			},
+			"preview_urls": false,
+			"workers_dev": false
+		},
+		"production": {
+			"vars": {
+				"APP_URL": "https://app.replycleverly.com"
+			},
+			"preview_urls": false,
+			"workers_dev": false
+		}
+	}
+	// Secrets (pushed by .github/workflows/deploy-booking-holds.yml):
+	//   CRON_SECRET — must match the dashboard's CRON_SECRET env
+	//
+	// Nothing else: this worker holds no database credential and no API key. It
+	// only calls one dashboard endpoint, which does all the work and owns the
+	// Postgres connection.
+}

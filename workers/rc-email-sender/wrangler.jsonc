@@ -1,0 +1,66 @@
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "rc-email-sender",
+	"main": "src/index.ts",
+	"compatibility_date": "2026-07-06",
+	// HTTP worker: the dashboard POSTs /send here to deliver staff notification
+	// email through the Cloudflare Email Service binding, so the dashboard host
+	// (Vercel) holds no Cloudflare credential. Reached via its workers.dev URL —
+	// set that URL as EMAIL_WORKER_URL in the dashboard env. Every request must
+	// carry `Authorization: Bearer $CRON_SECRET`, so the public URL is safe.
+	"observability": {
+		"enabled": true,
+		"head_sampling_rate": 1
+	},
+	// Bindings are NOT inherited by `env` blocks, so each declares its own.
+	// The binding is locked to the one sender address the worker uses: even a
+	// leaked CRON_SECRET cannot send as anyone else. The domain must be onboarded:
+	//   npx wrangler email sending enable mail.replycleverly.xyz
+	// The default sender is notifications@mail.replycleverly.xyz. To override it, set the FROM_EMAIL
+	// var (or secret) on the worker to another address listed in allowed_sender_addresses below.
+	"env": {
+		"staging": {
+			"name": "rc-email-sender-staging",
+			"workers_dev": true,
+			"preview_urls": false,
+			"send_email": [
+				{
+					"name": "EMAIL",
+					"allowed_sender_addresses": [
+						"notifications@mail.replycleverly.xyz",						
+					]
+				}
+			],
+			"routes": [
+				{
+					"pattern": "email-sender.replycleverly.xyz",
+					"custom_domain": true
+				}
+			],
+			"vars": {
+				"FROM_EMAIL": "notifications@mail.replycleverly.xyz"
+			}
+		},
+		"production": {
+			"name": "rc-email-sender-production",
+			"workers_dev": true,
+			"preview_urls": false,
+			"send_email": [
+				{
+					"name": "EMAIL",
+					"allowed_sender_addresses": [
+						"notifications@mail.replycleverly.com",
+					]
+				}
+			],
+			"routes": [
+				{
+					"pattern": "email-sender.replycleverly.com",
+					"custom_domain": true
+				}
+			],
+		}
+	}
+	// Secrets (pushed by .github/workflows/deploy-email-sender.yml):
+	//   CRON_SECRET — must match the dashboard's CRON_SECRET env
+}

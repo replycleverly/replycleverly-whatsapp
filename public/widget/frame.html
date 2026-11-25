@@ -1,0 +1,3121 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Support Chat</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap"
+    rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          colors: {
+            "primary": "var(--color-primary)",
+            "on-primary": "var(--color-on-primary)",
+            "surface": "var(--color-surface)",
+            "on-surface": "var(--color-on-surface)",
+            "surface-container-high": "var(--color-surface-container-high)",
+            "surface-container-lowest": "var(--color-surface-container-lowest)",
+            "outline-variant": "var(--color-outline-variant)",
+            "on-surface-variant": "var(--color-on-surface-variant)",
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    :root {
+      --color-primary: #0242d8;
+      --color-on-primary: #ffffff;
+      --color-surface: #f8f9ff;
+      --color-on-surface: #0b1c30;
+      --color-surface-container-high: #dce9ff;
+      --color-surface-container-lowest: #ffffff;
+      --color-outline-variant: #c2c6d8;
+      --color-on-surface-variant: #424656;
+      --color-bg: #f0f4ff;
+      /* Appearance-driven vars (overridable via APPEARANCE_CONFIG) */
+      --icon-bg: var(--color-primary);
+      /* Foreground of the widget header bar (name, status, buttons). Owners can
+         override it when their brand color needs dark text; white otherwise. */
+      --header-fg: #ffffff;
+      --bubble-bot-bg: #ffffff;
+      --bubble-bot-fg: var(--color-on-surface);
+      --footer-bg: #ffffff;
+      --disclaimer-bg: #eef2fb;
+      --welcome-gradient-end: #eff4ff;
+    }
+
+    /* ── Dark theme (theme: "dark" or "auto" + prefers dark) ─────────── */
+    html.rc-dark {
+      --color-surface: #0d1626;
+      --color-on-surface: #e8edf5;
+      --color-surface-container-high: #1b2740;
+      --color-surface-container-lowest: #141e30;
+      --color-outline-variant: #263349;
+      --color-on-surface-variant: #93a3bc;
+      --color-bg: #0d1626;
+      --bubble-bot-bg: #1b2740;
+      --bubble-bot-fg: #e8edf5;
+      --footer-bg: #0d1626;
+      --disclaimer-bg: #0a121f;
+      --welcome-gradient-end: #101d33;
+    }
+
+    html.rc-dark .chat-scroll::-webkit-scrollbar-thumb {
+      background: #2b3a55;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html {
+      height: 100%;
+      -webkit-text-size-adjust: 100%;
+    }
+
+    body {
+      font-family: 'Inter', sans-serif;
+      background: transparent;
+      height: 100dvh;
+      overflow: hidden;
+      overscroll-behavior: none;
+      touch-action: manipulation;
+    }
+
+    @media (max-width: 480px) {
+      .screen {
+        min-height: 100dvh;
+        min-height: 100svh;
+      }
+
+      .widget-header {
+        padding-top: max(0.5rem, env(safe-area-inset-top));
+        padding-left: max(1rem, env(safe-area-inset-left));
+        padding-right: max(1rem, env(safe-area-inset-right));
+      }
+
+      .widget-footer {
+        padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+        padding-left: max(0.75rem, env(safe-area-inset-left));
+        padding-right: max(0.75rem, env(safe-area-inset-right));
+      }
+
+      #hdr-close-btn,
+      #hdr-call-btn {
+        width: 2.5rem;
+        height: 2.5rem;
+      }
+    }
+
+    /* ── Header foreground ─────────────────────────────────────────────
+       The header markup carries Tailwind's `text-white` / `bg-white/15` as the
+       baseline; these ID-scoped rules override them with --header-fg so the
+       owner's Header Text Color drives the name, status line and the two round
+       buttons (including their hover fill). Declared BEFORE the `.call-active`
+       rules below — those match at the same specificity and must win while a
+       call is live, which source order gives them. */
+    .widget-header #hdr-name {
+      color: var(--header-fg);
+    }
+
+    .widget-header #hdr-status-label {
+      color: color-mix(in srgb, var(--header-fg) 85%, transparent);
+    }
+
+    .widget-header #hdr-call-btn,
+    .widget-header #hdr-close-btn {
+      color: var(--header-fg);
+      background: color-mix(in srgb, var(--header-fg) 15%, transparent);
+    }
+
+    .widget-header #hdr-call-btn:hover,
+    .widget-header #hdr-close-btn:hover {
+      background: color-mix(in srgb, var(--header-fg) 25%, transparent);
+    }
+
+    /* ── Voice call button ─────────────────────────────── */
+    /* Live call: red hang-up affordance. `.call-connecting` pulses while the
+       session is being set up, so a slow mint still reads as "working". */
+    #hdr-call-btn.call-active {
+      background: #dc2626;
+    }
+
+    #hdr-call-btn.call-active:hover {
+      background: #b91c1c;
+    }
+
+    #hdr-call-btn.call-connecting {
+      animation: rc-call-pulse 1.2s ease-in-out infinite;
+    }
+
+    /* The assistant is speaking — a soft halo, no layout shift. */
+    #hdr-call-btn.call-speaking {
+      box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.28);
+    }
+
+    @keyframes rc-call-pulse {
+
+      0%,
+      100% {
+        opacity: 1;
+      }
+
+      50% {
+        opacity: 0.45;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      #hdr-call-btn.call-connecting {
+        animation: none;
+        opacity: 0.7;
+      }
+    }
+
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+      display: inline-block;
+      vertical-align: middle;
+      line-height: 1;
+    }
+
+    /* ── Screen management ─────────────────────────────── */
+    .screen {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      background: var(--color-surface);
+      transition: opacity 0.22s ease, transform 0.22s ease;
+    }
+
+    .screen.hidden {
+      opacity: 0;
+      transform: translateY(12px);
+      pointer-events: none;
+    }
+
+    /* ── In-call view ──────────────────────────────────── */
+    /* A live call takes over the whole body of the widget: the transcript,
+       the composer and the disclaimer all step aside so the only thing on
+       screen is proof that we can hear the caller. The header stays — it
+       carries the brand and the second hang-up control. */
+    .call-panel {
+      display: none;
+    }
+
+    .screen.call-mode>.call-panel {
+      display: flex;
+    }
+
+    .screen.call-mode>*:not(header):not(.call-panel) {
+      display: none !important;
+    }
+
+    /* Level meter: bar heights are set from the real audio level in JS, so an
+       idle bar row means we are genuinely hearing nothing. */
+    .call-bar {
+      width: 6px;
+      height: 6px;
+      border-radius: 999px;
+      background: var(--color-primary);
+      transition: height 90ms linear;
+    }
+
+    /* Assistant's turn — the halo says "it's talking", the bars stay the
+       single shared level readout. */
+    .call-avatar-wrap.is-speaking {
+      box-shadow: 0 0 0 6px color-mix(in srgb, var(--color-primary) 22%, transparent);
+    }
+
+    .call-avatar-wrap {
+      transition: box-shadow 160ms ease;
+    }
+
+    .call-panel.is-connecting .call-bar {
+      animation: rc-call-pulse 1.2s ease-in-out infinite;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+
+      .call-bar,
+      .call-avatar-wrap {
+        transition: none;
+      }
+
+      .call-panel.is-connecting .call-bar {
+        animation: none;
+      }
+    }
+
+    /* ── Scrollable chat area ──────────────────────────── */
+    .chat-scroll::-webkit-scrollbar {
+      width: 4px;
+    }
+
+    .chat-scroll::-webkit-scrollbar-track {
+      background: transparent;
+    }
+
+    .chat-scroll::-webkit-scrollbar-thumb {
+      background: #c2c6d8;
+      border-radius: 10px;
+    }
+
+    /* ── Typing dots ───────────────────────────────────── */
+    @keyframes bounce-dot {
+
+      0%,
+      60%,
+      100% {
+        transform: translateY(0);
+      }
+
+      30% {
+        transform: translateY(-5px);
+      }
+    }
+
+    .dot {
+      width: 6px;
+      height: 6px;
+      background: var(--color-on-surface-variant);
+      border-radius: 50%;
+      display: inline-block;
+      animation: bounce-dot 1.4s infinite ease-in-out both;
+    }
+
+    .dot:nth-child(1) {
+      animation-delay: -0.32s;
+    }
+
+    .dot:nth-child(2) {
+      animation-delay: -0.16s;
+    }
+
+    .dot:nth-child(3) {
+      animation-delay: 0s;
+    }
+
+    /* ── Message bubble slide-in ───────────────────────── */
+    @keyframes msg-in {
+      from {
+        opacity: 0;
+        transform: translateY(6px);
+      }
+
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    .msg-bubble {
+      animation: msg-in 0.18s ease forwards;
+    }
+
+    /* ── Send button animation ─────────────────────────── */
+    #send-btn {
+      transition: opacity 0.15s ease, transform 0.15s ease;
+    }
+
+    #send-btn.hidden {
+      opacity: 0;
+      transform: scale(0.8);
+      pointer-events: none;
+    }
+
+    /* ── Input focus ring ──────────────────────────────── */
+    .field-input:focus {
+      outline: none;
+      border-color: var(--color-primary);
+      box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-primary) 20%, transparent);
+    }
+
+    .field-input:focus+label,
+    .field-input:not(:placeholder-shown)+label {
+      color: var(--color-primary);
+    }
+
+    /* ── Welcome gradient bg ───────────────────────────── */
+    #screen-welcome main {
+      background: linear-gradient(160deg, var(--color-surface) 0%, var(--welcome-gradient-end) 100%);
+    }
+
+    /* ── Starter question chips ────────────────────────── */
+    .starter-q {
+      cursor: pointer;
+    }
+
+    .starter-q:hover {
+      border-color: var(--color-primary);
+    }
+
+    /* ── Like / dislike under an AI reply ────────────── */
+    .msg-feedback {
+      display: flex;
+      gap: 4px;
+      padding: 2px 2px 0 2px;
+    }
+
+    .msg-feedback button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 24px;
+      height: 24px;
+      border-radius: 6px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--color-on-surface-variant);
+      cursor: pointer;
+      opacity: 0.65;
+      transition: opacity 0.15s ease, background 0.15s ease, color 0.15s ease;
+    }
+
+    .msg-feedback button:hover {
+      opacity: 1;
+      background: var(--color-surface-variant, rgba(127, 127, 127, 0.12));
+    }
+
+    .msg-feedback button[aria-pressed="true"] {
+      opacity: 1;
+      color: var(--color-primary);
+      border-color: var(--color-outline-variant);
+      background: var(--color-surface-variant, rgba(127, 127, 127, 0.12));
+    }
+
+    .msg-feedback button svg {
+      width: 14px;
+      height: 14px;
+    }
+
+    /* ── Markdown in message bubbles ─────────────────── */
+    .msg-md {
+      word-break: break-word;
+    }
+
+    .msg-md>*:first-child {
+      margin-top: 0;
+    }
+
+    .msg-md>*:last-child {
+      margin-bottom: 0;
+    }
+
+    .msg-md p {
+      margin: 0.35em 0;
+    }
+
+    .msg-md p:only-child {
+      margin: 0;
+    }
+
+    .msg-md ul,
+    .msg-md ol {
+      margin: 0.35em 0;
+      padding-left: 1.25em;
+    }
+
+    .msg-md li {
+      margin: 0.15em 0;
+    }
+
+    .msg-md blockquote {
+      margin: 0.35em 0;
+      padding-left: 0.75em;
+      border-left: 3px solid var(--color-outline-variant);
+      opacity: 0.9;
+    }
+
+    .msg-md pre {
+      margin: 0.5em 0;
+      padding: 0.5em 0.65em;
+      border-radius: 0.5rem;
+      overflow-x: auto;
+      font-size: 0.85em;
+      line-height: 1.45;
+    }
+
+    .msg-md code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.9em;
+    }
+
+    .msg-md :not(pre)>code {
+      padding: 0.1em 0.35em;
+      border-radius: 0.25rem;
+      background: color-mix(in srgb, var(--color-on-surface) 8%, transparent);
+    }
+
+    .msg-md pre code {
+      padding: 0;
+      background: none;
+    }
+
+    .msg-md a {
+      text-decoration: underline;
+      text-underline-offset: 2px;
+    }
+
+    /* Knowledge images the AI embeds in replies. A linked image opens the
+       business's own backlink/deeplink; an unlinked one is wrapped at render
+       time so it opens the full-size picture itself (linkBareImagesToThemselves)
+       — capped at 200px here, it is too small to read in place. */
+    .msg-md img {
+      max-width: 100%;
+      max-height: 200px;
+      border-radius: 0.5rem;
+      margin: 0.35em 0;
+      object-fit: contain;
+    }
+
+    /* The image IS the link, so drop the text-link underline and hint that
+       tapping enlarges rather than navigates away. */
+    .msg-md a.msg-md-img-link {
+      display: inline-block;
+      line-height: 0;
+      text-decoration: none;
+      cursor: zoom-in;
+    }
+
+    .msg-md strong,
+    .msg-md b {
+      font-weight: 700;
+    }
+
+    .msg-md h1,
+    .msg-md h2,
+    .msg-md h3 {
+      font-weight: 600;
+      margin: 0.5em 0 0.25em;
+      font-size: 1em;
+    }
+
+    .msg-md hr {
+      border: none;
+      border-top: 1px solid var(--color-outline-variant);
+      margin: 0.5em 0;
+    }
+
+    .bg-\[var\(--color-primary\)\] .msg-md pre {
+      background: color-mix(in srgb, #000 18%, transparent);
+    }
+
+    .bg-\[var\(--color-primary\)\] .msg-md :not(pre)>code {
+      background: color-mix(in srgb, #000 22%, transparent);
+    }
+
+    .bg-\[var\(--color-primary\)\] .msg-md a {
+      color: #fff;
+    }
+
+    .bg-\[var\(--color-primary\)\] .msg-md blockquote {
+      border-left-color: color-mix(in srgb, #fff 45%, transparent);
+    }
+  </style>
+  <script src="https://cdn.jsdelivr.net/npm/marked@15.0.7/marked.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/dompurify@3.2.4/dist/purify.min.js"></script>
+</head>
+
+<body>
+
+  <!-- Voice-call notice (mic blocked, voice unavailable, call ended). Lives
+       outside the screens so it shows on welcome and chat alike. -->
+  <div id="voice-toast"
+    class="hidden fixed left-1/2 -translate-x-1/2 top-16 z-50 max-w-[85%] px-3 py-2 rounded-lg text-xs text-center text-white bg-black/80 shadow-lg"
+    role="status" aria-live="polite"></div>
+
+  <!-- ═══════════════════════════════════════════════
+     SHARED HEADER (cloned into each screen by JS)
+═══════════════════════════════════════════════ -->
+  <template id="tpl-header">
+    <header
+      class="widget-header flex items-center justify-between px-4 py-2.5 z-10 flex-shrink-0 shadow-[0_2px_10px_rgba(0,0,0,0.15)]"
+      style="background: var(--color-primary)">
+      <div class="flex items-center gap-2.5">
+        <div id="hdr-avatar-wrap"
+          class="w-9 h-9 rounded-xl flex items-center justify-center overflow-hidden text-white flex-shrink-0"
+          style="background: var(--icon-bg)">
+          <span class="material-symbols-outlined"
+            style="font-size:20px;font-variation-settings:'FILL' 1">support_agent</span>
+        </div>
+        <div class="flex flex-col leading-tight">
+          <span id="hdr-name" class="text-sm font-bold text-white">Support</span>
+          <span id="hdr-status-label" class="hidden items-center gap-1.5 text-[11px] font-medium text-white/85">
+            <span id="hdr-status-dot" class="w-2 h-2 rounded-full bg-green-400 inline-block flex-shrink-0"></span>
+            <span id="hdr-status-text"></span>
+          </span>
+        </div>
+      </div>
+      <div class="flex items-center gap-1.5">
+        <!-- Voice call. Hidden unless VOICE_CONFIG enables it (plan + Agent
+             Type); `call-active` turns it into the red hang-up control. -->
+        <button id="hdr-call-btn" type="button" aria-label="Start voice call" aria-pressed="false"
+          class="hidden w-8 h-8 items-center justify-center rounded-full bg-white/15 text-white hover:bg-white/25 transition-colors">
+          <span class="material-symbols-outlined" style="font-size:18px">call</span>
+        </button>
+        <button id="hdr-close-btn" aria-label="Close chat"
+          class="w-8 h-8 flex items-center justify-center rounded-full bg-white/15 text-white hover:bg-white/25 transition-colors">
+          <span class="material-symbols-outlined" style="font-size:18px">close</span>
+        </button>
+      </div>
+    </header>
+  </template>
+
+  <!-- ═══════════════════════════════════════════════
+     IN-CALL PANEL (cloned into each screen by JS)
+     Shown while a voice call is live; replaces the transcript + composer.
+     Classes, not ids — it exists once per screen.
+═══════════════════════════════════════════════ -->
+  <template id="tpl-call">
+    <section class="call-panel flex-1 flex-col items-center justify-center gap-4 px-6 py-6 bg-[var(--color-bg)]">
+      <div
+        class="call-avatar-wrap w-20 h-20 rounded-full flex items-center justify-center overflow-hidden text-white flex-shrink-0"
+        style="background: var(--icon-bg)">
+        <span class="material-symbols-outlined"
+          style="font-size:38px;font-variation-settings:'FILL' 1">support_agent</span>
+      </div>
+      <p class="call-name text-base font-semibold text-[var(--color-on-surface)] text-center"></p>
+
+      <!-- Live level meter — driven by the real microphone / playback level. -->
+      <div class="call-meter flex items-end justify-center gap-1.5 h-14" role="img" aria-label="Audio level">
+        <span class="call-bar"></span>
+        <span class="call-bar"></span>
+        <span class="call-bar"></span>
+        <span class="call-bar"></span>
+        <span class="call-bar"></span>
+        <span class="call-bar"></span>
+        <span class="call-bar"></span>
+      </div>
+
+      <p class="call-status text-xs text-[var(--color-on-surface-variant)] text-center min-h-[1rem]" aria-live="polite">
+      </p>
+
+      <!-- Recording disclosure. The call IS recorded and transcribed, and in
+           many places the caller must be told before that starts — so this is
+           not optional chrome. -->
+      <p
+        class="call-disclosure flex items-center justify-center gap-1 text-[10px] text-[var(--color-on-surface-variant)] opacity-70 text-center">
+        <span class="material-symbols-outlined" style="font-size:12px">fiber_manual_record</span>
+        <span>This call is recorded and transcribed</span>
+      </p>
+
+      <button type="button" aria-label="End voice call"
+        class="call-hangup w-14 h-14 mt-2 rounded-full bg-red-600 hover:bg-red-700 text-white flex items-center justify-center shadow-lg transition-colors flex-shrink-0">
+        <span class="material-symbols-outlined" style="font-size:26px">call_end</span>
+      </button>
+    </section>
+  </template>
+
+  <!-- ═══════════════════════════════════════════════
+     SCREEN 1 — WELCOME
+═══════════════════════════════════════════════ -->
+  <div class="screen" id="screen-welcome">
+    <!-- header injected by JS -->
+    <main class="flex-1 flex flex-col items-center justify-center px-6 text-center overflow-y-auto">
+      <div
+        class="w-20 h-20 rounded-full bg-[var(--color-surface-container-high)] flex items-center justify-center mb-5 shadow-sm">
+        <span class="material-symbols-outlined text-[var(--color-primary)]"
+          style="font-size:42px;font-variation-settings:'FILL' 1">waving_hand</span>
+      </div>
+      <h2 class="text-lg font-semibold text-[var(--color-on-surface)] mb-2" id="welcome-title">Hello! How can we help?
+      </h2>
+      <p class="text-sm text-[var(--color-on-surface-variant)] leading-relaxed mb-6 max-w-[260px]"
+        id="welcome-subtitle">
+        Our team is here to answer your questions. Start a conversation and we'll get back to you right away.
+      </p>
+      <button id="btn-start-chat"
+        class="flex items-center gap-2 bg-[var(--color-primary)] text-white px-6 py-2.5 rounded-full text-sm font-semibold shadow-lg transition-all hover:opacity-90 active:scale-95">
+        <span id="welcome-cta-label">Start Chat</span>
+        <span class="material-symbols-outlined" style="font-size:18px">send</span>
+      </button>
+      <div id="quick-suggestions" class="flex flex-wrap justify-center gap-2 mt-5"></div>
+    </main>
+    <footer
+      class="widget-footer py-2 flex items-center justify-center border-t border-[var(--color-outline-variant)] bg-[var(--footer-bg)]">
+      <span class="powered-by-slot text-[11px] text-[var(--color-on-surface-variant)] opacity-60 tracking-wide"></span>
+    </footer>
+  </div>
+
+  <!-- ═══════════════════════════════════════════════
+     SCREEN 2 — CHAT
+═══════════════════════════════════════════════ -->
+  <div class="screen hidden" id="screen-chat">
+    <!-- header injected by JS -->
+    <main id="chat-messages"
+      class="chat-scroll flex-1 overflow-y-auto px-4 py-4 flex flex-col gap-4 bg-[var(--color-bg)]">
+      <div id="messages-top-loader"
+        class="hidden flex items-center justify-center gap-2 py-2 text-xs text-[var(--color-on-surface-variant)]">
+        <span class="material-symbols-outlined animate-spin" style="font-size:16px">progress_activity</span>
+        <span>Loading older messages...</span>
+      </div>
+      <!-- messages rendered by JS -->
+    </main>
+    <footer
+      class="widget-footer flex flex-col gap-1 px-3 py-2 bg-[var(--footer-bg)] border-t border-[var(--color-outline-variant)] flex-shrink-0">
+      <p id="attach-error" class="hidden text-xs text-red-500 px-1"></p>
+      <div id="attachment-preview"
+        class="hidden flex items-center gap-2 px-1 text-xs text-[var(--color-on-surface-variant)]">
+        <span class="material-symbols-outlined" style="font-size:16px">attach_file</span>
+        <span id="attachment-name" class="truncate flex-1"></span>
+        <button id="attachment-clear" type="button" aria-label="Remove attachment"
+          class="text-[var(--color-on-surface-variant)] hover:text-[var(--color-primary)]">
+          <span class="material-symbols-outlined" style="font-size:16px">close</span>
+        </button>
+      </div>
+      <!-- Voice-only agent: the transcript stays readable, but there is
+           nothing to type into. Replaces the composer with the reason. -->
+      <button id="voice-only-notice" type="button"
+        class="hidden w-full items-center justify-center gap-2 rounded-xl border border-[var(--color-outline-variant)] bg-[var(--color-surface-container-lowest)] px-3 py-2.5 text-xs text-[var(--color-on-surface-variant)] transition-colors hover:border-[var(--color-primary)] hover:text-[var(--color-primary)]">
+        <span class="material-symbols-outlined" style="font-size:18px">call</span>
+        <span>This assistant replies by voice — tap to start a call</span>
+      </button>
+      <!-- The server closed this conversation (idle, or a support ticket took
+           over). The transcript stays readable — the ticket number is in it —
+           but there is nothing left to send to, so the composer is replaced by
+           the reason rather than left to fail on submit. -->
+      <div id="chat-ended-notice" aria-live="polite"
+        class="hidden w-full items-center justify-center gap-2 rounded-xl border border-[var(--color-outline-variant)] bg-[var(--color-surface-container-lowest)] px-3 py-2.5 text-center text-xs text-[var(--color-on-surface-variant)]">
+        <span class="material-symbols-outlined" style="font-size:18px">check_circle</span>
+        <span>This conversation has ended. Reopen the chat to start a new one.</span>
+      </div>
+      <div id="composer-row"
+        class="flex items-center gap-2 bg-[var(--color-surface-container-lowest)] border border-[var(--color-outline-variant)] rounded-xl px-2 py-1 transition-all focus-within:border-[var(--color-primary)] focus-within:shadow-[0_0_0_2px_color-mix(in_srgb,var(--color-primary)_15%,transparent)]">
+        <input title="Attach file" type="file" id="file-input" class="hidden" />
+        <button id="attach-btn" type="button" aria-label="Attach file"
+          class="w-8 h-8 flex items-center justify-center rounded-lg text-[var(--color-on-surface-variant)] hover:bg-[var(--color-surface-container-high)] hover:text-[var(--color-primary)] transition-colors flex-shrink-0">
+          <span class="material-symbols-outlined" style="font-size:20px">attach_file</span>
+        </button>
+        <textarea id="chat-input" rows="1" placeholder="Type a message..."
+          class="flex-1 bg-transparent border-none resize-none focus:ring-0 text-sm text-[var(--color-on-surface)] placeholder-[var(--color-on-surface-variant)] py-2 px-1 max-h-24 leading-relaxed"
+          style="outline:none;"></textarea>
+        <div class="flex items-center gap-1 flex-shrink-0">
+          <button id="send-btn" aria-label="Send message" disabled
+            class="w-9 h-9 bg-[var(--color-primary)] text-white rounded-lg flex items-center justify-center hover:opacity-90 active:scale-90 transition-all">
+            <span class="material-symbols-outlined" style="font-size:20px">send</span>
+          </button>
+        </div>
+      </div>
+      <div class="flex flex-col items-center gap-0.5 pt-1">
+        <p
+          class="powered-by-slot text-[11px] text-center text-[var(--color-on-surface-variant)] opacity-70 tracking-wide">
+        </p>
+      </div>
+    </footer>
+    <div id="chat-disclaimer"
+      class="hidden px-4 py-2 text-center text-[10px] leading-snug text-[var(--color-on-surface-variant)] bg-[var(--disclaimer-bg)] border-t border-[var(--color-outline-variant)] flex-shrink-0">
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      // ── Config from URL params ──────────────────────────────────────────────
+      const params = new URLSearchParams(location.search);
+      const PARENT = params.get("origin") || "*";
+      const botName = params.get("bot_name") || "Support";
+      const greeting = params.get("greeting") || "Hello! How can I help you today?";
+      function sanitizeWidgetColor(value) {
+        if (typeof value !== "string") return "#0242d8";
+        const trimmed = value.trim();
+        return /^#[0-9A-Fa-f]{6}$/.test(trimmed) ? trimmed : "#0242d8";
+      }
+
+      let widgetColor = sanitizeWidgetColor(params.get("color") || "#0242d8");
+      let initScreen = params.get("screen") || "welcome";
+
+      // ── Theme (light / dark / auto) ────────────────────────────────────────
+      let themeMode = "auto";
+      const prefersDarkQuery = window.matchMedia("(prefers-color-scheme: dark)");
+
+      function applyTheme(mode) {
+        themeMode =
+          mode === "light" || mode === "dark" || mode === "auto" ? mode : "auto";
+        const dark =
+          themeMode === "dark" ||
+          (themeMode === "auto" && prefersDarkQuery.matches);
+        document.documentElement.classList.toggle("rc-dark", dark);
+      }
+
+      prefersDarkQuery.addEventListener?.("change", () => {
+        if (themeMode === "auto") applyTheme("auto");
+      });
+
+      applyTheme(params.get("theme") || "auto");
+
+      // ── Appearance state (from APPEARANCE_CONFIG) ──────────────────────────
+      let appearance = null;
+      let lastAvailability = null;
+      // Human agent assigned to this conversation (AGENT_ASSIGNED message).
+      let assignedAgentName = null;
+      let starterQuestionsUsed = false;
+      // Reassigned inside setupChat() so starter chips can send for real.
+      let sendChatMessage = () => { };
+
+      const DEFAULT_MAX_FILE_SIZE = 1048576;
+      const DEFAULT_ALLOWED_FILE_TYPES = [
+        "image/jpeg", "image/png", "image/gif", "image/webp",
+        "application/pdf",
+        "application/msword",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "application/vnd.ms-excel",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "text/plain", "text/csv",
+      ];
+      const DEFAULT_WELCOME_TITLE = "Hello! 👋";
+      const DEFAULT_WELCOME_SUBTITLE =
+        "Our team is here to answer your questions. Start a conversation and we'll get back to you right away.";
+      const DEFAULT_WELCOME_CTA_LABEL = "Start Chat";
+      const DEFAULT_WELCOME_SUGGESTED_PROMPTS = [];
+      // Background of the auto welcome banner when the owner hasn't picked one.
+      // Deliberately a fixed literal and NOT var(--color-primary): the banner
+      // must stay put when the brand/header color changes. Keep in sync with
+      // the ColorField fallbackSwatch on Appearance → Banner Color.
+      const DEFAULT_WELCOME_BANNER_BG = "#0242d8";
+      // Widget header foreground when the owner hasn't picked one. Mirrors the
+      // --header-fg fallback in the stylesheet above.
+      const DEFAULT_HEADER_TEXT_COLOR = "#ffffff";
+
+      function parseWelcomePrompts(value) {
+        if (!value) return DEFAULT_WELCOME_SUGGESTED_PROMPTS;
+
+        try {
+          const parsed = JSON.parse(value);
+          if (!Array.isArray(parsed)) return DEFAULT_WELCOME_SUGGESTED_PROMPTS;
+
+          const prompts = parsed
+            .filter((item) => typeof item === "string")
+            .map((item) => item.trim())
+            .filter(Boolean)
+            .slice(0, 6)
+            .map((item) => item.slice(0, 50));
+
+          return prompts.length ? prompts : DEFAULT_WELCOME_SUGGESTED_PROMPTS;
+        } catch {
+          return DEFAULT_WELCOME_SUGGESTED_PROMPTS;
+        }
+      }
+
+      let attachmentConfig = {
+        enabled: params.get("attachments_enabled") !== "0",
+        maxFileSize: Number(params.get("max_file_size")) || DEFAULT_MAX_FILE_SIZE,
+        allowedFileTypes: (params.get("allowed_file_types") || DEFAULT_ALLOWED_FILE_TYPES.join(","))
+          .split(",")
+          .map((t) => t.trim())
+          .filter(Boolean),
+      };
+
+      let poweredByConfig = {
+        title: params.get("powered_by_title") || "SupportBot",
+        url: params.get("powered_by_url") || "",
+      };
+
+      let welcomeConfig = {
+        title: params.get("welcome_title") || DEFAULT_WELCOME_TITLE,
+        subtitle: params.get("welcome_subtitle") || DEFAULT_WELCOME_SUBTITLE,
+        ctaLabel: params.get("welcome_cta_label") || DEFAULT_WELCOME_CTA_LABEL,
+        suggestedPrompts: parseWelcomePrompts(params.get("welcome_suggested_prompts")),
+      };
+
+      let botAvatarUrl = sanitizePoweredByUrl(params.get("bot_avatar_url") || "");
+
+      function applyWidgetColor(color) {
+        widgetColor = sanitizeWidgetColor(color);
+        document.documentElement.style.setProperty("--color-primary", widgetColor);
+      }
+
+      applyWidgetColor(widgetColor);
+
+      function escapeHtml(str) {
+        return String(str)
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;")
+          .replace(/'/g, "&#39;");
+      }
+
+      function sanitizePoweredByUrl(url) {
+        if (typeof url !== "string" || !url.trim()) return "";
+        try {
+          const parsed = new URL(url.trim());
+          if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+            return parsed.href;
+          }
+        } catch {
+          /* invalid URL */
+        }
+        return "";
+      }
+
+      // Default ReplyCleverly badge logo, shown next to "Powered by
+      // ReplyCleverly" whenever branding hasn't been white-labelled away.
+      // Parked for now — the default brand falls back to the ✦ mark until we
+      // settle on the asset. Re-enable this and the isDefaultBrand branch in
+      // applyPoweredBy() together.
+      // const REPLYCLEVERLY_LOGO_URL =
+      //   "https://cdn.replycleverly.xyz/widget/logo_default.png";
+      // const REPLYCLEVERLY_LOGO_URL =
+      //   "https://cdn.replycleverly.xyz/widget/RC%20Logo%20BLue_Blue%20Icon.png";
+
+      function applyPoweredBy(config) {
+        poweredByConfig = {
+          title: config?.title?.trim() || "SupportBot",
+          url: sanitizePoweredByUrl(config?.url),
+        };
+        const enabled = appearance ? appearance.poweredByEnabled : true;
+        const label = appearance?.poweredByName?.trim() || poweredByConfig.title;
+        const logoUrl = sanitizePoweredByUrl(appearance?.poweredByLogoUrl);
+        // A brand shows its own logo when it has uploaded one; everything else
+        // (including default ReplyCleverly branding) falls back to the ✦ mark.
+        // const isDefaultBrand = label.trim().toLowerCase() === "replycleverly";
+        const mark = logoUrl
+          ? `<img src="${escapeHtml(logoUrl)}" alt="" class="inline-block h-3 w-auto object-contain align-middle mr-1" loading="lazy"/>`
+          : // : isDefaultBrand
+            //   ? `<img src="${escapeHtml(REPLYCLEVERLY_LOGO_URL)}" alt="" class="inline-block h-3 w-auto object-contain align-middle mr-1" loading="lazy"/>`
+            `<span aria-hidden="true">✦</span> `;
+        const html = poweredByConfig.url
+          ? `${mark}Powered by <a href="${escapeHtml(poweredByConfig.url)}" target="_blank" rel="noopener noreferrer" class="underline underline-offset-2 hover:text-[var(--color-primary)]">${escapeHtml(label)}</a>`
+          : `${mark}Powered by ${escapeHtml(label)}`;
+
+        document.querySelectorAll(".powered-by-slot").forEach((el) => {
+          el.innerHTML = html;
+          el.classList.toggle("hidden", !enabled);
+        });
+      }
+
+      applyPoweredBy(poweredByConfig);
+
+      function applyDisclaimer() {
+        const el = document.getElementById("chat-disclaimer");
+        if (!el) return;
+        const text = appearance?.disclaimer?.trim() || "";
+        el.textContent = text;
+        el.classList.toggle("hidden", !text);
+      }
+
+      // ── Input lock (INPUT_STATE) ─────────────────────────────────────────
+      // The dashboard Appearance preview disables the composer so it reads as a
+      // look-only mockup. Disables the textarea + send/attach controls.
+      let inputDisabled = false;
+
+      // Voice calling availability (VOICE_CONFIG). Off until the host says
+      // otherwise, so the button never flashes on a text-only widget.
+      let voiceEnabled = false;
+      // Typed chat availability. On by default — only a Voice Only agent
+      // turns it off, and then the transcript becomes read-only.
+      let textEnabled = true;
+      /** The server closed this conversation; nothing more can be sent to it. */
+      let chatEnded = false;
+
+      function applyInputState(payload) {
+        inputDisabled = payload?.disabled === true;
+        const input = document.getElementById("chat-input");
+        if (input) {
+          input.disabled = inputDisabled;
+          input.setAttribute("aria-disabled", inputDisabled ? "true" : "false");
+          input.placeholder = inputDisabled
+            ? "Preview only"
+            : "Type a message...";
+          input.style.cursor = inputDisabled ? "not-allowed" : "";
+        }
+        ["send-btn", "attach-btn"].forEach((id) => {
+          const btn = document.getElementById(id);
+          if (!btn) return;
+          btn.disabled = inputDisabled;
+          btn.style.opacity = inputDisabled ? "0.4" : "";
+          btn.style.pointerEvents = inputDisabled ? "none" : "";
+        });
+      }
+
+      // ── Appearance (wizard config, via APPEARANCE_CONFIG) ────────────────
+      function normalizeAppearanceCfg(payload) {
+        const p = payload || {};
+        const str = (v, fallback) => (typeof v === "string" ? v : fallback);
+        const bool = (v, fallback) => (typeof v === "boolean" ? v : fallback);
+        const color = (v) =>
+          typeof v === "string" && /^#[0-9A-Fa-f]{6}$/.test(v.trim())
+            ? v.trim()
+            : "";
+        const urlOrNull = (v) =>
+          typeof v === "string" && v.trim() ? v.trim() : null;
+
+        return {
+          agentDisplayName: str(p.agentDisplayName, ""),
+          headerName: str(p.headerName, ""),
+          tagline: str(p.tagline, ""),
+          replyTime: str(p.replyTime, "in_a_few_minutes"),
+          theme:
+            p.theme === "light" || p.theme === "dark" || p.theme === "auto"
+              ? p.theme
+              : "auto",
+          primaryColor: color(p.primaryColor),
+          iconBgColor: color(p.iconBgColor),
+          fontFamily: str(p.fontFamily, "Inter"),
+          chatBackgroundColor: color(p.chatBackgroundColor),
+          // One card colour drives both the AI reply bubbles and the welcome
+          // banner. Legacy keys (botBubbleColor / welcomeBannerColor and their
+          // text colours) are read as a fallback for widgets saved before the
+          // merge — keep in sync with readWidgetConfig in lib/ai-agent/queries.
+          cardColor: color(p.cardColor) || color(p.botBubbleColor) || color(p.welcomeBannerColor),
+          cardTextColor:
+            color(p.cardTextColor) ||
+            color(p.welcomeBannerTextColor) ||
+            (color(p.botBubbleColor) ? color(p.bodyTextColor) : ""),
+          launcherIcon: str(p.launcherIcon, "ti-robot"),
+          chatScreenEnabled: bool(p.chatScreenEnabled, true),
+          greetingMessage: str(p.greetingMessage, ""),
+          starterQuestions: Array.isArray(p.starterQuestions)
+            ? p.starterQuestions
+              .filter((q) => typeof q === "string")
+              .map((q) => q.trim())
+              .filter(Boolean)
+              .slice(0, 6)
+            : [],
+          welcomeBannerEnabled: bool(p.welcomeBannerEnabled, true),
+          welcomeTitle: str(p.welcomeTitle, ""),
+          welcomeSubtitle: str(p.welcomeSubtitle, ""),
+          notificationSound: bool(p.notificationSound, true),
+          headerTextColor: color(p.headerTextColor),
+          avatarUrl: urlOrNull(p.avatarUrl),
+          // Preset icon standing in for an uploaded avatar. Same keys as
+          // launcherIcon (see LAUNCHER_ICON_SYMBOLS); "" = fall back to initials.
+          avatarIcon: str(p.avatarIcon, ""),
+          displayFilePicker: bool(p.displayFilePicker, true),
+          messageFeedbackEnabled: bool(p.messageFeedbackEnabled, false),
+          poweredByEnabled: bool(p.poweredByEnabled, true),
+          poweredByName: str(p.poweredByName, ""),
+          poweredByLogoUrl: urlOrNull(p.poweredByLogoUrl),
+          disclaimer: str(p.disclaimer, ""),
+        };
+      }
+
+      // Families the dashboard offers that aren't already available here: Inter
+      // ships via the <link> above and system-ui is the OS font, so only these
+      // need fetching. Mirrors WIDGET_FONT_OPTIONS in lib/ai-agent/fonts.ts —
+      // keep the two lists in sync. Treated as an allowlist: an unknown family
+      // never reaches the injected URL.
+      const GOOGLE_FONT_FAMILIES = [
+        "Open Sans",
+        "Roboto",
+        "Lato",
+        "Poppins",
+        "Montserrat",
+        "Nunito",
+        "Work Sans",
+      ];
+      const requestedFonts = new Set();
+
+      function ensureGoogleFont(family) {
+        if (requestedFonts.has(family)) return;
+        requestedFonts.add(family);
+        const link = document.createElement("link");
+        link.rel = "stylesheet";
+        link.href =
+          "https://fonts.googleapis.com/css2?family=" +
+          encodeURIComponent(family).replace(/%20/g, "+") +
+          ":wght@400;500;600;700&display=swap";
+        document.head.appendChild(link);
+      }
+
+      /**
+       * Apply the configured font, fetching it first when it isn't bundled.
+       * Always assigns (rather than only setting a non-default), because the
+       * dashboard preview re-pushes config on every edit — without the reset,
+       * switching back to Inter would leave the previous font applied.
+       */
+      function applyFontFamily(value) {
+        const family = typeof value === "string" ? value.trim() : "";
+        if (family === "system-ui") {
+          // Unquoted: the CSS-wide keyword, not a family literally named that.
+          document.body.style.fontFamily = "system-ui, 'Inter', sans-serif";
+          return;
+        }
+        if (GOOGLE_FONT_FAMILIES.indexOf(family) === -1) {
+          // Inter, blank, or something we can't render — fall back to the
+          // stylesheet default instead of stacking a font that never loads.
+          document.body.style.fontFamily = "";
+          return;
+        }
+        ensureGoogleFont(family);
+        document.body.style.fontFamily = `'${family}', 'Inter', sans-serif`;
+      }
+
+      function applyAppearance(payload) {
+        if (!payload || typeof payload !== "object") return;
+        appearance = normalizeAppearanceCfg(payload);
+
+        applyTheme(appearance.theme);
+        // Always assign, never only-when-set: a blank brand color means "widget
+        // default", and the dashboard preview re-pushes config on every edit —
+        // guarding on a truthy value leaves the old header color painted after
+        // Reset clears the field. sanitizeWidgetColor maps "" to the default.
+        applyWidgetColor(appearance.primaryColor);
+
+        const root = document.documentElement.style;
+        // Header/message avatar fallback circle follows the brand color. The
+        // launcher's own background (appearance.iconBgColor) is applied by the
+        // embed script, not here — keep the two independent.
+        root.setProperty("--icon-bg", widgetColor);
+        // Header foreground. "" keeps the stylesheet default (white) rather
+        // than following the brand color — a header text color is an explicit
+        // choice, never derived.
+        root.setProperty(
+          "--header-fg",
+          appearance.headerTextColor || DEFAULT_HEADER_TEXT_COLOR,
+        );
+        // Same reset rule as the brand color: a cleared field must drop the
+        // override entirely (removeProperty, not a hard-coded default) so the
+        // stylesheet's light/dark colors come back.
+        if (appearance.chatBackgroundColor) {
+          root.setProperty("--color-bg", appearance.chatBackgroundColor);
+        } else {
+          root.removeProperty("--color-bg");
+        }
+        // The card colour paints the AI reply bubbles; renderChatIntro applies
+        // the same pair to the welcome banner.
+        if (appearance.cardColor) {
+          root.setProperty("--bubble-bot-bg", appearance.cardColor);
+        } else {
+          root.removeProperty("--bubble-bot-bg");
+        }
+        if (appearance.cardTextColor) {
+          root.setProperty("--bubble-bot-fg", appearance.cardTextColor);
+        } else {
+          root.removeProperty("--bubble-bot-fg");
+        }
+        applyFontFamily(appearance.fontFamily);
+
+        applyHeaderIdentity();
+        applyAvailability(null);
+        applyPoweredBy(poweredByConfig);
+        applyDisclaimer();
+        applyAttachmentConfig();
+        renderChatIntro();
+      }
+
+      // ── Chat intro block: welcome banner + timestamp + greeting + chips ──
+      function hideStarterQuestions() {
+        starterQuestionsUsed = true;
+        document.getElementById("starter-questions")?.remove();
+      }
+
+      function renderChatIntro() {
+        if (!appearance) return;
+        const container = document.getElementById("chat-messages");
+        if (!container) return;
+
+        // The intro supersedes the legacy stand-alone greeting bubble.
+        if (legacyGreetingEl) {
+          legacyGreetingEl.remove();
+          legacyGreetingEl = null;
+        }
+
+        let intro = document.getElementById("chat-intro");
+        if (!intro) {
+          intro = document.createElement("div");
+          intro.id = "chat-intro";
+          intro.className = "flex flex-col gap-3";
+          container.insertBefore(intro, container.firstChild);
+        }
+
+        const parts = [];
+
+        const bannerTitle = appearance.welcomeTitle.trim();
+        const bannerSubtitle = appearance.welcomeSubtitle.trim();
+        if (appearance.welcomeBannerEnabled && (bannerTitle || bannerSubtitle)) {
+          const bannerBg = appearance.cardColor || DEFAULT_WELCOME_BANNER_BG;
+          const bannerFg = appearance.cardTextColor;
+          const bannerStyle = bannerFg
+            ? `background: ${bannerBg}; color: ${bannerFg}`
+            : `background: ${bannerBg}`;
+          parts.push(`<div class="rounded-xl px-4 py-3 ${bannerFg ? "" : "text-white"} shadow-md" style="${bannerStyle}">
+            ${bannerTitle ? `<div class="text-sm font-bold">${escapeHtml(bannerTitle)}</div>` : ""}
+            ${bannerSubtitle ? `<div class="text-[12.5px] opacity-90 mt-0.5">${escapeHtml(bannerSubtitle)}</div>` : ""}
+          </div>`);
+        }
+
+        parts.push(
+          `<div class="text-center text-[11px] text-[var(--color-on-surface-variant)]">Today · Just now</div>`,
+        );
+
+        const greetingText = appearance.chatScreenEnabled
+          ? appearance.greetingMessage.trim() || greeting
+          : "";
+        if (greetingText) {
+          parts.push(`<div class="flex gap-2 items-end max-w-[82%]">
+            ${renderBotAvatar("sm")}
+            <div class="msg-md bg-[var(--bubble-bot-bg)] text-[var(--bubble-bot-fg)] px-4 py-2.5 rounded-2xl rounded-bl-none border border-[var(--color-outline-variant)] shadow-sm text-sm leading-relaxed">${renderMessageContent(greetingText)}</div>
+          </div>`);
+        }
+
+        const chips =
+          appearance.chatScreenEnabled && !starterQuestionsUsed && textEnabled
+            ? appearance.starterQuestions
+            : [];
+        if (chips.length) {
+          parts.push(`<div id="starter-questions" class="flex flex-col gap-2">
+            ${chips
+              .map(
+                (q) =>
+                  `<button type="button" class="starter-q text-left text-sm px-4 py-2.5 rounded-xl border border-[var(--color-outline-variant)] bg-[var(--color-surface-container-lowest)] text-[var(--color-on-surface-variant)] transition-colors">${escapeHtml(q)}</button>`,
+              )
+              .join("")}
+          </div>`);
+        }
+
+        intro.innerHTML = parts.join("");
+        intro.querySelectorAll(".starter-q").forEach((btn) => {
+          btn.addEventListener("click", () =>
+            sendChatMessage(btn.textContent.trim()),
+          );
+        });
+        greetingRendered = true;
+      }
+
+      // ── Notification sound (appearance.notificationSound) ────────────────
+      let notificationAudioCtx = null;
+
+      function playNotificationSound() {
+        if (!appearance || appearance.notificationSound === false) return;
+        try {
+          const Ctx = window.AudioContext || window.webkitAudioContext;
+          if (!Ctx) return;
+          notificationAudioCtx = notificationAudioCtx || new Ctx();
+          if (notificationAudioCtx.state === "suspended") {
+            notificationAudioCtx.resume().catch(() => { });
+          }
+          const osc = notificationAudioCtx.createOscillator();
+          const gain = notificationAudioCtx.createGain();
+          osc.type = "sine";
+          osc.frequency.value = 880;
+          gain.gain.setValueAtTime(0.08, notificationAudioCtx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(
+            0.0001,
+            notificationAudioCtx.currentTime + 0.35,
+          );
+          osc.connect(gain);
+          gain.connect(notificationAudioCtx.destination);
+          osc.start();
+          osc.stop(notificationAudioCtx.currentTime + 0.4);
+        } catch {
+          /* audio unavailable */
+        }
+      }
+
+      // ── Header identity helpers ─────────────────────────────────────────
+      // Maps the wizard's Tabler launcher-icon keys to Material Symbols.
+      const LAUNCHER_ICON_SYMBOLS = {
+        "ti-robot": "smart_toy",
+        "ti-headset": "support_agent",
+        "ti-sparkles": "auto_awesome",
+        "ti-message-circle-2": "chat_bubble",
+      };
+
+      function getHeaderDisplayName() {
+        const fromAppearance =
+          appearance &&
+          (appearance.headerName.trim() || appearance.agentDisplayName.trim());
+        return fromAppearance || botName;
+      }
+
+      // Bot/system messages are labelled with the assistant name; human-agent
+      // messages with the agent's own name.
+      function getSenderLabel(msg) {
+        if (msg.sender?.name) return msg.sender.name;
+        if (msg.sender_type === "agent") {
+          return assignedAgentName || "Support Agent";
+        }
+        return getHeaderDisplayName();
+      }
+
+      function getInitials(name) {
+        const words = String(name || "").trim().split(/\s+/).filter(Boolean);
+        const initials = words
+          .slice(0, 2)
+          .map((word) => word[0].toUpperCase())
+          .join("");
+        return initials || "AI";
+      }
+
+      function getResolvedAvatarUrl(avatarUrl) {
+        return sanitizePoweredByUrl(
+          avatarUrl || appearance?.avatarUrl || botAvatarUrl,
+        );
+      }
+
+      /**
+       * Material symbol for the avatar when the owner picked a built-in icon
+       * instead of uploading an image. Returns "" when no preset is configured
+       * (or the key is unknown), so callers keep their own fallback — initials
+       * in a message bubble, the generic agent glyph in the header.
+       */
+      function getAvatarIconSymbol() {
+        return LAUNCHER_ICON_SYMBOLS[appearance?.avatarIcon] || "";
+      }
+
+      function renderBotAvatar(size, avatarUrl) {
+        const isHeader = size === "header";
+        const wrapCls = isHeader ? "w-9 h-9" : "w-7 h-7";
+        const textCls = isHeader ? "text-[12px]" : "text-[10px]";
+        const resolvedAvatarUrl = getResolvedAvatarUrl(avatarUrl);
+
+        if (resolvedAvatarUrl) {
+          return `<img src="${escapeHtml(resolvedAvatarUrl)}" alt="${escapeHtml(getHeaderDisplayName())}" class="${wrapCls} rounded-full object-cover flex-shrink-0" loading="lazy"/>`;
+        }
+
+        // A picked preset icon stands in for the image; initials only when
+        // neither an upload nor a preset is configured.
+        const iconSymbol = getAvatarIconSymbol();
+        if (iconSymbol) {
+          const iconSize = isHeader ? 20 : 16;
+          return `<div class="${wrapCls} rounded-full flex items-center justify-center flex-shrink-0 overflow-hidden text-white" style="background: var(--icon-bg)"><span class="material-symbols-outlined" style="font-size:${iconSize}px;font-variation-settings:'FILL' 1">${iconSymbol}</span></div>`;
+        }
+
+        return `<div class="${wrapCls} rounded-full flex items-center justify-center flex-shrink-0 overflow-hidden text-white font-bold ${textCls}" style="background: var(--icon-bg)">${escapeHtml(getInitials(getHeaderDisplayName()))}</div>`;
+      }
+
+      function applyHeaderIdentity() {
+        const name = getHeaderDisplayName();
+        document.querySelectorAll("#hdr-name").forEach((el) => {
+          el.textContent = name;
+        });
+
+        const url = getResolvedAvatarUrl();
+        // The avatar's own preset wins; without one the header keeps falling
+        // back to the launcher icon, then the generic agent glyph.
+        const symbol =
+          getAvatarIconSymbol() ||
+          LAUNCHER_ICON_SYMBOLS[appearance?.launcherIcon] ||
+          "support_agent";
+        document.querySelectorAll("#hdr-avatar-wrap").forEach((wrap) => {
+          if (url) {
+            wrap.innerHTML = `<img src="${escapeHtml(url)}" alt="${escapeHtml(name)}" class="w-full h-full object-cover" loading="lazy"/>`;
+          } else {
+            wrap.innerHTML = `<span class="material-symbols-outlined" style="font-size:20px;font-variation-settings:'FILL' 1">${symbol}</span>`;
+          }
+        });
+
+        // The in-call panel shows the same identity.
+        document.querySelectorAll(".call-name").forEach((el) => {
+          el.textContent = name;
+        });
+        applyCallAvatar();
+      }
+
+      function applyBotAvatar(url) {
+        botAvatarUrl = sanitizePoweredByUrl(url);
+        applyHeaderIdentity();
+      }
+
+      function applyAvailability(payload) {
+        lastAvailability = payload || lastAvailability;
+        const online = lastAvailability?.online === true;
+
+        // Only surface a header status when an agent is actually online.
+        // When offline we show nothing — the AI answers in real time and the
+        // typing indicator already conveys activity, so "We'll reply soon"
+        // is no longer displayed.
+        document.querySelectorAll("#hdr-status-label").forEach((label) => {
+          label.classList.toggle("hidden", !online);
+          label.classList.toggle("flex", online);
+        });
+
+        document.querySelectorAll("#hdr-status-text").forEach((el) => {
+          el.textContent = online ? "Online now" : "";
+          el.classList.toggle("text-green-300", online);
+        });
+      }
+
+      function renderQuickSuggestions() {
+        const wrap = document.getElementById("quick-suggestions");
+        if (!wrap) return;
+
+        wrap.textContent = "";
+
+        welcomeConfig.suggestedPrompts.forEach((s) => {
+          const btn = document.createElement("button");
+          btn.textContent = s;
+          btn.className =
+            "bg-[var(--color-surface-container-high)] text-[var(--color-on-surface-variant)] px-3 py-1 rounded-full text-xs hover:bg-[var(--color-primary)] hover:text-white transition-colors";
+
+          btn.addEventListener("click", () => {
+            postToParent({ type: "START_CHAT" });
+            setTimeout(() => {
+              postToParent({
+                type: "PREFILL_MESSAGE_OUT",
+                payload: { text: s },
+              });
+            }, 400);
+          });
+
+          wrap.appendChild(btn);
+        });
+      }
+
+      function applyWelcomeConfig(config) {
+        welcomeConfig = {
+          title:
+            typeof config?.title === "string" && config.title.trim()
+              ? config.title.trim()
+              : DEFAULT_WELCOME_TITLE,
+          subtitle:
+            typeof config?.subtitle === "string" && config.subtitle.trim()
+              ? config.subtitle.trim()
+              : DEFAULT_WELCOME_SUBTITLE,
+          ctaLabel:
+            typeof config?.ctaLabel === "string" && config.ctaLabel.trim()
+              ? config.ctaLabel.trim()
+              : DEFAULT_WELCOME_CTA_LABEL,
+          suggestedPrompts: Array.isArray(config?.suggestedPrompts)
+            ? config.suggestedPrompts
+              .filter((item) => typeof item === "string")
+              .map((item) => item.trim())
+              .filter(Boolean)
+              .slice(0, 6)
+              .map((item) => item.slice(0, 50))
+            : DEFAULT_WELCOME_SUGGESTED_PROMPTS,
+        };
+
+        if (!welcomeConfig.suggestedPrompts.length) {
+          welcomeConfig.suggestedPrompts = DEFAULT_WELCOME_SUGGESTED_PROMPTS;
+        }
+
+        const titleEl = document.getElementById("welcome-title");
+        const subtitleEl = document.getElementById("welcome-subtitle");
+        const ctaEl = document.getElementById("welcome-cta-label");
+
+        if (titleEl) titleEl.textContent = welcomeConfig.title;
+        if (subtitleEl) subtitleEl.textContent = welcomeConfig.subtitle;
+        if (ctaEl) ctaEl.textContent = welcomeConfig.ctaLabel;
+
+        renderQuickSuggestions();
+      }
+
+      // ── State ───────────────────────────────────────────────────────────────
+      let visitorId = null;
+      let conversationId = null;
+      let currentScreen = null;
+
+      // ── Screen refs ─────────────────────────────────────────────────────────
+      const screens = {
+        welcome: document.getElementById("screen-welcome"),
+        chat: document.getElementById("screen-chat"),
+      };
+
+      // ── Inject header into each screen ─────────────────────────────────────
+      function injectHeaders() {
+        Object.values(screens).forEach((screen) => {
+          const tpl = document.getElementById("tpl-header").content.cloneNode(true);
+          const hdr = tpl.querySelector("header");
+
+          // Set bot name
+          hdr.querySelector("#hdr-name").textContent = botName;
+
+          // Close button tells parent to close
+          hdr.querySelector("#hdr-close-btn").addEventListener("click", () => {
+            postToParent({ type: "CLOSE_WIDGET" });
+          });
+
+          // Call button: one toggle for start and hang up — the host tracks
+          // which it is and mirrors the result back via VOICE_STATE.
+          hdr.querySelector("#hdr-call-btn").addEventListener("click", () => {
+            if (!voiceEnabled) return;
+            postToParent({ type: "VOICE_TOGGLE" });
+          });
+
+          screen.insertBefore(hdr, screen.firstChild);
+
+          // In-call panel sits directly under the header, so it fills the body
+          // when `call-mode` hides everything else.
+          const callTpl = document
+            .getElementById("tpl-call")
+            .content.cloneNode(true);
+          const panel = callTpl.querySelector(".call-panel");
+          panel.querySelector(".call-hangup").addEventListener("click", () => {
+            postToParent({ type: "VOICE_TOGGLE" });
+          });
+          screen.insertBefore(panel, hdr.nextSibling);
+        });
+
+        // Headers are cloned after the first VOICE_CONFIG may have arrived, so
+        // replay the current state onto the fresh buttons.
+        applyVoiceConfig({ enabled: voiceEnabled });
+        applyVoiceState(callState);
+      }
+
+      // ── Switch screen ───────────────────────────────────────────────────────
+      function showScreen(name) {
+        if (currentScreen === name) return;
+        currentScreen = name;
+        Object.entries(screens).forEach(([key, el]) => {
+          if (key === name) {
+            el.classList.remove("hidden");
+          } else {
+            el.classList.add("hidden");
+          }
+        });
+        if (name === "chat" && greeting) {
+          ensureGreeting();
+        }
+      }
+
+      // ── Post message to parent ──────────────────────────────────────────────
+      function postToParent(data) {
+        window.parent.postMessage(data, PARENT);
+      }
+
+      // ── Listen to parent messages ───────────────────────────────────────────
+      window.addEventListener("message", (event) => {
+
+        if (!(event.origin === PARENT)) {
+          console.warn("[ReplyCleverly] Blocked message from unauthorized origin:", event.origin);
+          return;
+        }
+
+        const { type, payload } = event.data || {};
+
+        switch (type) {
+          case "INIT":
+            visitorId = payload.visitorId;
+            conversationId = payload.conversationId;
+            // A fresh conversation is by definition not an ended one. Belt and
+            // braces: the reset normally arrives as a full frame reload, but a
+            // host that re-inits without one must not leave the composer shut.
+            applyChatEnded(false);
+            break;
+
+          case "SWITCH_SCREEN":
+            if (payload.conversationId) conversationId = payload.conversationId;
+            showScreen(payload.screen);
+            break;
+
+          case "NEW_MESSAGE":
+            appendMessage(payload);
+            break;
+
+          case "MESSAGE_CONFIRMED":
+            handleMessageConfirmed(payload);
+            break;
+
+          case "MESSAGE_ERROR":
+            handleMessageError(payload);
+            break;
+
+          case "ESCALATION":
+            handleEscalation(payload);
+            break;
+
+          case "USER_MESSAGE_NOTIFY":
+            handleUserMessageNotify(payload);
+            break;
+
+          case "READ_RECEIPT":
+            break;
+
+          case "LOAD_CONVERSATION_HISTORY":
+            if (payload?.conversationId) conversationId = payload.conversationId;
+            loadConversationHistory(
+              payload?.messages || [],
+              payload?.hasMore === true,
+              { scrollSmooth: payload?.scrollSmooth === true },
+            );
+            break;
+
+          // The server closed the conversation. Shut the composer now; the
+          // frame itself is reset later, by RESET_FRAME, so the visitor keeps
+          // reading the transcript (and its ticket number) until they are done.
+          case "CONVERSATION_ENDED":
+            applyChatEnded(true);
+            break;
+
+          // Start over on a clean frame. Reloading this document reloads ONLY
+          // this iframe — an iframe cannot navigate the page hosting it — and
+          // the host defers this until the panel is hidden or reopened, so it
+          // never happens under the visitor's eyes.
+          case "RESET_FRAME":
+            window.location.reload();
+            break;
+
+          case "SCROLL_TO_BOTTOM":
+            scrollToBottom(payload?.smooth === true);
+            break;
+
+          case "PREPEND_MESSAGES":
+            prependMessages(payload?.messages || [], payload?.hasMore === true);
+            break;
+
+          case "MESSAGES_LOAD_ERROR":
+            setLoadingOlderMessages(false);
+            hasMoreMessages = payload?.hasMore === true;
+            break;
+
+          case "PREFILL_MESSAGE":
+            const ta = document.getElementById("chat-input");
+            if (ta) {
+              ta.value = payload.text;
+              ta.dispatchEvent(new Event("input"));
+              ta.focus();
+            }
+            break;
+
+          case "ATTACHMENT_CONFIG":
+            attachmentConfig = {
+              enabled: payload.enabled !== false,
+              maxFileSize: Number(payload.maxFileSize) || DEFAULT_MAX_FILE_SIZE,
+              allowedFileTypes: Array.isArray(payload.allowedFileTypes) && payload.allowedFileTypes.length
+                ? payload.allowedFileTypes
+                : DEFAULT_ALLOWED_FILE_TYPES,
+            };
+            applyAttachmentConfig();
+            break;
+
+          case "ATTACHMENT_UPLOADED":
+            handleAttachmentUploaded(payload);
+            break;
+
+          case "ATTACHMENT_ERROR":
+            handleAttachmentError(payload);
+            break;
+
+          case "ATTACHMENT_SENT":
+            // Backward compatibility with older parent scripts.
+            hideAttachError();
+            break;
+
+          case "POWERED_BY_CONFIG":
+            applyPoweredBy(payload);
+            break;
+
+          case "INPUT_STATE":
+            applyInputState(payload);
+            break;
+
+          case "BOT_AVATAR_CONFIG":
+            applyBotAvatar(payload?.url);
+            break;
+
+          case "WIDGET_COLOR_CONFIG":
+            applyWidgetColor(payload?.color);
+            break;
+
+          case "VOICE_CONFIG":
+            applyVoiceConfig(payload);
+            break;
+
+          case "VOICE_ERROR":
+            showVoiceToast(payload?.message);
+            break;
+
+          case "VOICE_STATE":
+            applyVoiceState(payload);
+            break;
+
+          case "VOICE_LEVEL":
+            applyVoiceLevel(payload);
+            break;
+
+          case "AVAILABILITY_UPDATE":
+            applyAvailability(payload);
+            break;
+
+          case "AGENT_ASSIGNED":
+            if (
+              typeof payload?.agent_name === "string" &&
+              payload.agent_name.trim()
+            ) {
+              assignedAgentName = payload.agent_name.trim();
+            }
+            applyAvailability({ online: true, label: "Online now" });
+            break;
+
+          case "WELCOME_CONFIG":
+            applyWelcomeConfig(payload);
+            break;
+
+          case "APPEARANCE_CONFIG":
+            applyAppearance(payload);
+            break;
+
+          case "TYPING":
+            handleRemoteTyping(payload);
+            break;
+
+          // The rating could not be stored — roll the thumb back so the widget
+          // never shows a vote the server does not have.
+          case "MESSAGE_FEEDBACK_FAILED":
+            if (payload?.message_id) {
+              messageRatings.delete(payload.message_id);
+              syncFeedbackRow(payload.message_id);
+            }
+            break;
+        }
+      });
+
+      // ── Tell parent we're ready ─────────────────────────────────────────────
+      function notifyReady() {
+        postToParent({ type: "WIDGET_READY" });
+      }
+
+      // ══════════════════════════════════════════════
+      //  SCREEN 1 — WELCOME LOGIC
+      // ══════════════════════════════════════════════
+      function setupWelcome() {
+        applyWelcomeConfig(welcomeConfig);
+
+        document.getElementById("btn-start-chat").addEventListener("click", () => {
+          postToParent({ type: "START_CHAT" });
+        });
+      }
+
+      // ══════════════════════════════════════════════
+      //  SCREEN 2 — CHAT LOGIC
+      // ══════════════════════════════════════════════
+      let pendingFile = null;
+      let pendingFileUrl = null;
+      const optimisticUserMessages = new Map();
+
+      function applyAttachmentConfig() {
+        const attachBtn = document.getElementById("attach-btn");
+        const fileInput = document.getElementById("file-input");
+        if (!attachBtn || !fileInput) return;
+
+        const filePickerAllowed = !appearance || appearance.displayFilePicker;
+        if (attachmentConfig.enabled && filePickerAllowed) {
+          attachBtn.classList.remove("hidden");
+          fileInput.accept = attachmentConfig.allowedFileTypes.join(",");
+        } else {
+          attachBtn.classList.add("hidden");
+          clearPendingFile();
+        }
+      }
+
+      function showAttachError(message) {
+        const el = document.getElementById("attach-error");
+        if (!el) return;
+        el.textContent = message;
+        el.classList.remove("hidden");
+      }
+
+      function hideAttachError() {
+        const el = document.getElementById("attach-error");
+        if (el) el.classList.add("hidden");
+      }
+
+      function clearPendingFile(options = {}) {
+        const { revokeUrl = true } = options;
+        pendingFile = null;
+        if (revokeUrl && pendingFileUrl) {
+          URL.revokeObjectURL(pendingFileUrl);
+        }
+        pendingFileUrl = null;
+        const fileInput = document.getElementById("file-input");
+        if (fileInput) fileInput.value = "";
+        const preview = document.getElementById("attachment-preview");
+        if (preview) preview.classList.add("hidden");
+        syncInputState();
+      }
+
+      function setPendingFile(file) {
+        clearPendingFile();
+        pendingFile = file;
+        pendingFileUrl = URL.createObjectURL(file);
+        const preview = document.getElementById("attachment-preview");
+        const nameEl = document.getElementById("attachment-name");
+        if (nameEl) nameEl.textContent = file.name;
+        if (preview) preview.classList.remove("hidden");
+        hideAttachError();
+        syncInputState();
+      }
+
+      function validateFile(file) {
+        if (!attachmentConfig.enabled) {
+          return "File attachments are disabled.";
+        }
+        if (file.size > attachmentConfig.maxFileSize) {
+          const limitMb = (attachmentConfig.maxFileSize / 1048576).toFixed(1);
+          return `File exceeds the ${limitMb} MB limit.`;
+        }
+        if (
+          attachmentConfig.allowedFileTypes.length > 0 &&
+          !attachmentConfig.allowedFileTypes.includes(file.type)
+        ) {
+          return "This file type is not allowed.";
+        }
+        return null;
+      }
+
+      // ── Voice call (header button) ────────────────────────────────────────
+      // The frame owns the BUTTON, never the call. Pressing it posts
+      // VOICE_TOGGLE; the host (the embed script in production, the dashboard
+      // preview in test mode) runs the audio session and reports back with
+      // VOICE_STATE. Hidden entirely until VOICE_CONFIG says the business has
+      // voice — that gate is decided server-side, not here.
+      function applyVoiceConfig(payload) {
+        voiceEnabled = payload?.enabled === true;
+        document.querySelectorAll("#hdr-call-btn").forEach((btn) => {
+          btn.classList.toggle("hidden", !voiceEnabled);
+          btn.classList.toggle("flex", voiceEnabled);
+        });
+        // `textEnabled` is only ever false for a Voice Only agent. Absent means
+        // text stays on, so an older host that doesn't send it is unaffected.
+        applyTextEnabled(payload?.textEnabled !== false);
+        if (!voiceEnabled) applyVoiceState({ active: false });
+      }
+
+      /**
+       * Read-only chat for a voice-only agent: the transcript, history and
+       * scrollback all stay, the composer is replaced by a notice that starts
+       * a call. This is presentation only — the worker refuses to answer typed
+       * messages for these teams regardless of what the widget shows.
+       */
+      function applyTextEnabled(enabled) {
+        textEnabled = enabled !== false;
+        renderComposerState();
+      }
+
+      /**
+       * The conversation is over: no composer, no starter chips, no pending
+       * upload. Survives the config messages that arrive afterwards because
+       * renderComposerState — not each caller — decides what the footer shows.
+       */
+      function applyChatEnded(ended) {
+        chatEnded = ended === true;
+        renderComposerState();
+      }
+
+      /**
+       * The single authority over the footer. Exactly one of three things is
+       * visible, in priority order:
+       *
+       *   chat ended   → the end-of-conversation notice. Outranks everything:
+       *                  a closed conversation cannot take a message by any
+       *                  route, voice included.
+       *   text off     → the voice-only notice (tap to call). Presentation
+       *                  only; the worker refuses typed messages for these
+       *                  teams regardless of what the widget shows.
+       *   otherwise    → the composer.
+       */
+      function renderComposerState() {
+        const composer = document.getElementById("composer-row");
+        const voiceNotice = document.getElementById("voice-only-notice");
+        const endedNotice = document.getElementById("chat-ended-notice");
+
+        const showEnded = chatEnded;
+        const showVoiceNotice = !chatEnded && !textEnabled;
+        const showComposer = !chatEnded && textEnabled;
+
+        if (composer) composer.classList.toggle("hidden", !showComposer);
+        if (voiceNotice) {
+          voiceNotice.classList.toggle("hidden", !showVoiceNotice);
+          voiceNotice.classList.toggle("flex", showVoiceNotice);
+        }
+        if (endedNotice) {
+          endedNotice.classList.toggle("hidden", !showEnded);
+          endedNotice.classList.toggle("flex", showEnded);
+        }
+
+        // Starter chips send typed messages, so they have no meaning without a
+        // composer — and may already be on screen when this state arrives.
+        if (!showComposer) {
+          hideStarterQuestions();
+          clearPendingFile();
+          stopOutboundTyping();
+        }
+      }
+
+      let voiceToastTimer = null;
+
+      function showVoiceToast(message) {
+        const toast = document.getElementById("voice-toast");
+        if (!toast) return;
+        const text = typeof message === "string" ? message.trim() : "";
+        if (!text) {
+          toast.classList.add("hidden");
+          return;
+        }
+        toast.textContent = text;
+        toast.classList.remove("hidden");
+        if (voiceToastTimer) clearTimeout(voiceToastTimer);
+        voiceToastTimer = setTimeout(() => {
+          toast.classList.add("hidden");
+          voiceToastTimer = null;
+        }, 4000);
+      }
+
+      // ── In-call view + level meter ───────────────────────────────────────
+      // While a call runs the transcript and composer are hidden and this
+      // panel takes the body. The bars are driven by VOICE_LEVEL frames the
+      // host sends from the real audio graph — never a canned animation, so
+      // a flat meter honestly means "we are not hearing you".
+      let callState = { active: false, connecting: false, speaking: false };
+      /** Latest level the host reported (0..1) and the eased value we draw. */
+      let callTargetLevel = 0;
+      let callDrawnLevel = 0;
+      let callMeterFrame = null;
+
+      /** Centre-weighted bar profile — the classic voice-meter silhouette. */
+      const CALL_BAR_WEIGHTS = [0.4, 0.62, 0.85, 1, 0.85, 0.62, 0.4];
+      const CALL_BAR_MIN_PX = 6;
+      const CALL_BAR_MAX_PX = 50;
+
+      function renderCallMeter() {
+        // Ease toward the reported level so the bars move smoothly between
+        // the host's ~60 ms updates instead of stepping.
+        callDrawnLevel += (callTargetLevel - callDrawnLevel) * 0.35;
+        if (callDrawnLevel < 0.001) callDrawnLevel = 0;
+
+        document.querySelectorAll(".call-meter").forEach((meter) => {
+          const bars = meter.querySelectorAll(".call-bar");
+          bars.forEach((bar, i) => {
+            const weight = CALL_BAR_WEIGHTS[i % CALL_BAR_WEIGHTS.length];
+            const height =
+              CALL_BAR_MIN_PX + callDrawnLevel * weight * CALL_BAR_MAX_PX;
+            bar.style.height = `${Math.round(height)}px`;
+          });
+        });
+
+        // Keep animating while there is a call or residual movement to settle.
+        if (callState.active || callDrawnLevel > 0) {
+          callMeterFrame = requestAnimationFrame(renderCallMeter);
+        } else {
+          callMeterFrame = null;
+        }
+      }
+
+      function startCallMeter() {
+        if (callMeterFrame === null) {
+          callMeterFrame = requestAnimationFrame(renderCallMeter);
+        }
+      }
+
+      function applyVoiceLevel(payload) {
+        if (!callState.active) return;
+        const raw = Number(payload?.level);
+        callTargetLevel = Number.isFinite(raw) ? Math.max(0, Math.min(1, raw)) : 0;
+        startCallMeter();
+      }
+
+      function callStatusText() {
+        if (callState.connecting) return "Connecting…";
+        if (callState.speaking) return `${getHeaderDisplayName()} is speaking`;
+        return "Listening — go ahead and speak";
+      }
+
+      function applyVoiceState(payload) {
+        const active = !!(payload && payload.active);
+        const connecting = !!(payload && payload.connecting);
+        const speaking = !!(payload && payload.speaking);
+        callState = { active, connecting, speaking };
+
+        document.querySelectorAll("#hdr-call-btn").forEach((btn) => {
+          btn.classList.toggle("call-active", active);
+          btn.classList.toggle("call-connecting", connecting);
+          btn.classList.toggle("call-speaking", active && speaking);
+          btn.setAttribute("aria-pressed", active ? "true" : "false");
+          btn.setAttribute(
+            "aria-label",
+            active
+              ? connecting
+                ? "Connecting call"
+                : "End voice call"
+              : "Start voice call",
+          );
+          const icon = btn.querySelector(".material-symbols-outlined");
+          if (icon) icon.textContent = active ? "call_end" : "call";
+        });
+
+        // Body takeover: hide the transcript/composer for the duration.
+        Object.values(screens).forEach((screen) => {
+          if (screen) screen.classList.toggle("call-mode", active);
+        });
+
+        document.querySelectorAll(".call-panel").forEach((panel) => {
+          panel.classList.toggle("is-connecting", connecting);
+          const name = panel.querySelector(".call-name");
+          if (name) name.textContent = getHeaderDisplayName();
+          const status = panel.querySelector(".call-status");
+          if (status) status.textContent = active ? callStatusText() : "";
+          const avatar = panel.querySelector(".call-avatar-wrap");
+          if (avatar) avatar.classList.toggle("is-speaking", active && speaking);
+        });
+
+        applyCallAvatar();
+
+        if (!active) {
+          // Drop to silence and let the meter settle on its own.
+          callTargetLevel = 0;
+        }
+        startCallMeter();
+      }
+
+      /** Mirror the header identity into the in-call panel's avatar. */
+      function applyCallAvatar() {
+        const url = getResolvedAvatarUrl();
+        const name = getHeaderDisplayName();
+        const symbol =
+          getAvatarIconSymbol() ||
+          LAUNCHER_ICON_SYMBOLS[appearance?.launcherIcon] ||
+          "support_agent";
+        document.querySelectorAll(".call-avatar-wrap").forEach((wrap) => {
+          if (url) {
+            wrap.innerHTML = `<img src="${escapeHtml(url)}" alt="${escapeHtml(name)}" class="w-full h-full object-cover" loading="lazy"/>`;
+          } else {
+            wrap.innerHTML = `<span class="material-symbols-outlined" style="font-size:38px;font-variation-settings:'FILL' 1">${symbol}</span>`;
+          }
+        });
+      }
+
+      function syncInputState() {
+        const input = document.getElementById("chat-input");
+        const sendBtn = document.getElementById("send-btn");
+        if (!input || !sendBtn) return;
+
+        sendBtn.disabled = !(input.value.trim().length > 0 || !!pendingFile);
+      }
+
+      function setupChat() {
+        const input = document.getElementById("chat-input");
+        const sendBtn = document.getElementById("send-btn");
+        const attachBtn = document.getElementById("attach-btn");
+        const fileInput = document.getElementById("file-input");
+        const clearBtn = document.getElementById("attachment-clear");
+
+        applyAttachmentConfig();
+
+        // Like / dislike lives inside message bubbles, which are re-rendered as
+        // the chat grows — delegate from the list instead of per-bubble binding.
+        document
+          .getElementById("chat-messages")
+          ?.addEventListener("click", handleFeedbackClick);
+
+        attachBtn.addEventListener("click", () => fileInput.click());
+
+        fileInput.addEventListener("change", () => {
+          const file = fileInput.files?.[0];
+          if (!file) return;
+          const error = validateFile(file);
+          if (error) {
+            showAttachError(error);
+            fileInput.value = "";
+            return;
+          }
+          setPendingFile(file);
+        });
+
+        clearBtn.addEventListener("click", clearPendingFile);
+
+        // Auto-resize textarea + outbound typing signals
+        input.addEventListener("input", () => {
+          input.style.height = "auto";
+          input.style.height = Math.min(input.scrollHeight, 96) + "px";
+          syncInputState();
+          handleOutboundTyping(input.value);
+        });
+
+        input.addEventListener("blur", () => {
+          stopOutboundTyping();
+        });
+
+        // Send on Enter (Shift+Enter = newline)
+        input.addEventListener("keydown", (e) => {
+          if (e.key === "Enter" && !e.shiftKey) {
+            e.preventDefault();
+            doSend();
+          }
+        });
+
+        sendBtn.addEventListener("click", doSend);
+
+        // The voice-only notice doubles as a second way into the call, so a
+        // visitor who looks for the composer still finds the way to talk.
+        document
+          .getElementById("voice-only-notice")
+          ?.addEventListener("click", () => {
+            if (voiceEnabled) postToParent({ type: "VOICE_TOGGLE" });
+          });
+
+        setupMessagePagination();
+
+        // Starter chips send through the same path as a typed message.
+        sendChatMessage = (text) => {
+          const value = String(text || "").trim();
+          if (!value) return;
+          input.value = value;
+          syncInputState();
+          doSend();
+        };
+
+        function doSend() {
+          // Read-only transcript for a voice-only agent — nothing typed (or
+          // pasted in by a stale starter chip) may leave the widget.
+          if (!textEnabled) return;
+          const content = input.value.trim();
+          if (!content && !pendingFile) return;
+
+          hideStarterQuestions();
+          stopOutboundTyping();
+
+          if (pendingFile) {
+            const file = pendingFile;
+            const localUrl = pendingFileUrl;
+            const client_message_id = crypto.randomUUID();
+            appendMessage({
+              client_message_id,
+              sender_type: "user",
+              content,
+              timestamp: new Date().toISOString(),
+              uploading: true,
+              failed: false,
+              attachment: {
+                filename: file.name,
+                content_type: file.type,
+                size: file.size,
+                url: localUrl,
+              },
+            });
+
+            postToParent({
+              type: "SEND_ATTACHMENT",
+              payload: {
+                client_message_id,
+                file,
+                content: content || null,
+              },
+            });
+
+            // Keep optimistic blob URL alive until upload success replacement.
+            clearPendingFile({ revokeUrl: false });
+          } else {
+            const client_message_id = crypto.randomUUID();
+            appendMessage({
+              client_message_id,
+              sender_type: "user",
+              content,
+              timestamp: new Date().toISOString(),
+            });
+            postToParent({
+              type: "SEND_MESSAGE",
+              payload: { content, client_message_id },
+            });
+          }
+
+          input.value = "";
+          input.style.height = "auto";
+          syncInputState();
+        }
+      }
+
+      // ── Typing indicator (remote agent via WebSocket) ─────────────────────
+      const TYPING_HEARTBEAT_MS = 2500;
+      const TYPING_IDLE_MS = 3000;
+      const REMOTE_TYPING_HIDE_MS = 4000;
+
+      let typingEl = null;
+      let outboundTyping = false;
+      let lastTypingSentAt = 0;
+      let typingIdleTimer = null;
+      let remoteTypingHideTimer = null;
+
+      function showRemoteTyping() {
+        if (typingEl) return;
+        typingEl = document.createElement("div");
+        typingEl.id = "typing-indicator";
+        typingEl.className = "flex gap-2 items-end max-w-[80%]";
+        typingEl.innerHTML = `
+      ${renderBotAvatar("sm")}
+      <div class="bg-[var(--bubble-bot-bg)] border border-[var(--color-outline-variant)] rounded-2xl rounded-bl-none px-4 py-3 flex gap-1 items-center shadow-sm">
+        <span class="dot"></span><span class="dot"></span><span class="dot"></span>
+      </div>`;
+        document.getElementById("chat-messages").appendChild(typingEl);
+        scrollToBottom();
+      }
+
+      function hideRemoteTyping() {
+        clearTimeout(remoteTypingHideTimer);
+        if (typingEl) {
+          typingEl.remove();
+          typingEl = null;
+        }
+      }
+
+      function handleRemoteTyping(payload) {
+        if (!payload || payload.sender_type === "user") return;
+
+        if (payload.is_typing === false) {
+          hideRemoteTyping();
+          return;
+        }
+
+        showRemoteTyping();
+        clearTimeout(remoteTypingHideTimer);
+        remoteTypingHideTimer = setTimeout(hideRemoteTyping, REMOTE_TYPING_HIDE_MS);
+      }
+
+      function notifyTypingState(isTyping) {
+        postToParent({ type: "TYPING", payload: { is_typing: isTyping } });
+      }
+
+      function handleOutboundTyping(text) {
+        clearTimeout(typingIdleTimer);
+
+        if (!text.trim()) {
+          stopOutboundTyping();
+          return;
+        }
+
+        const now = Date.now();
+        if (!outboundTyping || now - lastTypingSentAt >= TYPING_HEARTBEAT_MS) {
+          notifyTypingState(true);
+          outboundTyping = true;
+          lastTypingSentAt = now;
+        }
+
+        typingIdleTimer = setTimeout(stopOutboundTyping, TYPING_IDLE_MS);
+      }
+
+      function stopOutboundTyping() {
+        clearTimeout(typingIdleTimer);
+        if (!outboundTyping) return;
+        notifyTypingState(false);
+        outboundTyping = false;
+      }
+
+      // ── Like / dislike on an AI reply ───────────────────────────────────────
+      // Shown only when the business enabled it (appearance.messageFeedbackEnabled)
+      // and only on bot messages that already have a server id to rate.
+      // 1 = like, -1 = dislike; tapping the active thumb again clears the vote.
+      const messageRatings = new Map();
+
+      const THUMB_UP_SVG =
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 10v12"/><path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z"/></svg>';
+      const THUMB_DOWN_SVG =
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 14V2"/><path d="M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22a3.13 3.13 0 0 1-3-3.88Z"/></svg>';
+
+      function isFeedbackEnabled() {
+        return Boolean(appearance && appearance.messageFeedbackEnabled);
+      }
+
+      /** Only the AI's own replies are rateable — not agents, not the visitor. */
+      function isRateableMessage(msg) {
+        if (!isFeedbackEnabled()) return false;
+        if (msg?.sender_type !== "bot") return false;
+        if (isEscalationMessage(msg)) return false;
+        // A server id is required: the rating is stored against messages.id.
+        return Boolean(msg?.message_id || msg?.id);
+      }
+
+      function buildFeedbackRow(msg) {
+        const messageId = msg.message_id || msg.id;
+        const current = messageRatings.get(messageId) ?? 0;
+        const row = document.createElement("div");
+        row.className = "msg-feedback";
+        row.dataset.feedbackFor = messageId;
+        row.innerHTML = `
+        <button type="button" data-rating="1" aria-pressed="${current === 1}" aria-label="This reply was helpful" title="Helpful">${THUMB_UP_SVG}</button>
+        <button type="button" data-rating="-1" aria-pressed="${current === -1}" aria-label="This reply was not helpful" title="Not helpful">${THUMB_DOWN_SVG}</button>`;
+        return row;
+      }
+
+      /** Repaint one message's thumbs from `messageRatings` (after a click or a failure). */
+      function syncFeedbackRow(messageId) {
+        const row = document.querySelector(
+          `.msg-feedback[data-feedback-for="${CSS.escape(messageId)}"]`,
+        );
+        if (!row) return;
+        const current = messageRatings.get(messageId) ?? 0;
+        row.querySelectorAll("button[data-rating]").forEach((btn) => {
+          const value = Number(btn.dataset.rating);
+          btn.setAttribute("aria-pressed", String(current === value));
+        });
+      }
+
+      function handleFeedbackClick(event) {
+        const btn = event.target.closest?.(".msg-feedback button[data-rating]");
+        if (!btn) return;
+        const row = btn.closest(".msg-feedback");
+        const messageId = row?.dataset.feedbackFor;
+        if (!messageId) return;
+
+        const clicked = Number(btn.dataset.rating);
+        const current = messageRatings.get(messageId) ?? 0;
+        // Same thumb again → clear the vote (sent as 0).
+        const next = current === clicked ? 0 : clicked;
+
+        if (next === 0) {
+          messageRatings.delete(messageId);
+        } else {
+          messageRatings.set(messageId, next);
+        }
+        syncFeedbackRow(messageId);
+
+        postToParent({
+          type: "MESSAGE_FEEDBACK",
+          payload: { message_id: messageId, rating: next },
+        });
+      }
+
+      // ── Render a message bubble ─────────────────────────────────────────────
+      let hasMoreMessages = false;
+      let isLoadingOlderMessages = false;
+      const renderedMessageIds = new Set();
+      const SCROLL_LOAD_THRESHOLD = 80;
+
+      function getMessageDomId(msg) {
+        if (msg?.type === "escalation") {
+          const convId = msg.conversationId || msg.conversation_id;
+          return (
+            msg.message_id ||
+            msg.id ||
+            (convId ? `escalation-${convId}` : null) ||
+            msg.client_message_id ||
+            null
+          );
+        }
+        return msg?.message_id || msg?.id || msg?.client_message_id || null;
+      }
+
+      function isEscalationMessage(msg) {
+        return msg?.type === "escalation";
+      }
+
+      function isMessageAlreadyRendered(msg) {
+        const id = getMessageDomId(msg);
+        return id ? renderedMessageIds.has(id) : false;
+      }
+
+      function markMessageRendered(msg, wrap) {
+        const id = getMessageDomId(msg);
+        if (id) {
+          renderedMessageIds.add(id);
+          wrap.dataset.messageId = id;
+        }
+      }
+
+      function buildEscalationBadge(msg) {
+        const content = (msg.content || "").trim();
+        if (!content) return null;
+
+        const wrap = document.createElement("div");
+        wrap.className = "msg-bubble flex justify-center w-full py-1";
+        wrap.innerHTML = `
+        <span class="inline-flex items-center px-3 py-1.5 rounded-full text-xs font-medium bg-[var(--color-surface-container-high)] text-[var(--color-on-surface-variant)] border border-[var(--color-outline-variant)]">
+          ${escapeHtml(content)}
+        </span>`;
+
+        markMessageRendered(msg, wrap);
+        return wrap;
+      }
+
+      // Today → "14:32"; earlier this year → "Jul 8, 14:32";
+      // previous years → "Jul 8, 2025, 14:32".
+      function formatMessageTime(timestamp) {
+        if (!timestamp) return "";
+        const date = new Date(timestamp);
+        if (Number.isNaN(date.getTime())) return "";
+
+        const time = date.toLocaleTimeString([], {
+          hour: "2-digit",
+          minute: "2-digit",
+        });
+
+        const now = new Date();
+        const sameDay =
+          date.getFullYear() === now.getFullYear() &&
+          date.getMonth() === now.getMonth() &&
+          date.getDate() === now.getDate();
+        if (sameDay) return time;
+
+        const dateLabel = date.toLocaleDateString([], {
+          month: "short",
+          day: "numeric",
+          ...(date.getFullYear() !== now.getFullYear()
+            ? { year: "numeric" }
+            : {}),
+        });
+        return `${dateLabel}, ${time}`;
+      }
+
+      function buildMessageElement(msg) {
+        if (isEscalationMessage(msg)) {
+          return buildEscalationBadge(msg);
+        }
+
+        const isUser = msg.sender_type === "user";
+        const time = formatMessageTime(msg.timestamp);
+
+        const wrap = document.createElement("div");
+        wrap.className = "msg-bubble " + (isUser
+          ? "flex flex-col items-end gap-0.5 ml-auto max-w-[82%]"
+          : "flex gap-2 items-end max-w-[82%]");
+
+        const bubbleInner = renderBubbleInner(msg);
+
+        if (isUser) {
+          const uploadClass = msg.uploading ? " opacity-85" : "";
+          wrap.innerHTML = `
+        <div class="user-message-bubble msg-md bg-[var(--color-primary)] text-white px-4 py-2.5 rounded-2xl rounded-br-none shadow-md text-sm leading-relaxed${uploadClass}">${bubbleInner}</div>
+        ${time ? `<span class="text-[10px] text-[var(--color-on-surface-variant)] px-1">${escapeHtml(time)}</span>` : ""}`;
+        } else {
+          const senderLabel = escapeHtml(getSenderLabel(msg));
+          wrap.innerHTML = `
+        ${renderBotAvatar("sm", msg.sender?.avatar_url)}
+        <div class="flex flex-col gap-0.5">
+          <span class="text-[10px] font-medium text-[var(--color-on-surface-variant)] px-1">${senderLabel}</span>
+          <div class="msg-md bot-message-bubble bg-[var(--bubble-bot-bg)] text-[var(--bubble-bot-fg)] px-4 py-2.5 rounded-2xl rounded-bl-none border border-[var(--color-outline-variant)] shadow-sm text-sm leading-relaxed">${bubbleInner}</div>
+          ${time ? `<span class="text-[10px] text-[var(--color-on-surface-variant)] px-1">${escapeHtml(time)}</span>` : ""}
+        </div>`;
+        }
+
+        if (!isUser && isRateableMessage(msg)) {
+          // Between the bubble and its timestamp, so the avatar stays aligned
+          // with the time line exactly as it is on an unrated message.
+          const column = wrap.querySelector(".flex.flex-col");
+          const timeEl = column?.querySelector("span:last-child");
+          const row = buildFeedbackRow(msg);
+          if (column && timeEl && timeEl !== column.firstElementChild) {
+            column.insertBefore(row, timeEl);
+          } else {
+            column?.appendChild(row);
+          }
+        }
+
+        if (!isUser && msg.booking?.kind === "slot_offer" && msg.booking.options?.length) {
+          // Chips sit between the bubble and its timestamp, like the feedback
+          // row. Older offers are retired the moment anything newer lands
+          // (see insertMessage), so only the live list is tappable.
+          const column = wrap.querySelector(".flex.flex-col");
+          const timeEl = column?.querySelector("span:last-child");
+          const chips = buildBookingChips(msg);
+          if (column && timeEl && timeEl !== column.firstElementChild) {
+            column.insertBefore(chips, timeEl);
+          } else {
+            column?.appendChild(chips);
+          }
+        }
+
+        if (msg.client_message_id) {
+          wrap.dataset.clientMessageId = msg.client_message_id;
+        }
+
+        markMessageRendered(msg, wrap);
+        return wrap;
+      }
+
+      // The worker writes the offered times into the message text as a numbered
+      // list, because WhatsApp and the agent's inbox have no chips. Here the
+      // chips ARE the list, so the bubble keeps only the lead-in ("Here are the
+      // next available times: With Dr X:") and drops the numbered lines and the
+      // "reply with the number" instruction that would duplicate them.
+      function bookingBubbleText(msg) {
+        const content = String(msg.content ?? "");
+        if (msg.booking?.kind !== "slot_offer" || !msg.booking.options?.length) return content;
+        return content
+          .split("\n")
+          .filter((line) => !/^\s*\*\*\d+\*\*\s*[—-]/.test(line) && !/^\s*Reply with the number/i.test(line))
+          .join("\n")
+          .replace(/\n{3,}/g, "\n\n")
+          .trim();
+      }
+
+      // ── Booking chips ───────────────────────────────────────────────────────
+      // A tap sends the option's LABEL as the customer's own message — the same
+      // text the worker printed, which it reads back exactly as a typed reply
+      // would be. No id leaves the widget: the worker resolves the label against
+      // the list it offered, so a chip can never point at a time it did not.
+      const BOOKING_CHIP_CLASS =
+        "booking-chip inline-flex items-center px-3 py-1.5 rounded-full text-xs font-medium " +
+        "border border-[var(--color-primary)] text-[var(--color-primary)] bg-transparent " +
+        "hover:bg-[var(--color-primary)] hover:text-[var(--color-on-primary)] transition-colors " +
+        "disabled:opacity-50 disabled:cursor-default disabled:hover:bg-transparent disabled:hover:text-[var(--color-primary)]";
+
+      function buildBookingChips(msg) {
+        const row = document.createElement("div");
+        row.className = "booking-chips flex flex-wrap gap-1.5 mt-1 max-w-[82vw]";
+        row.dataset.bookingChipsFor = msg.message_id || msg.id || "";
+
+        const addChip = (label, text) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = BOOKING_CHIP_CLASS;
+          btn.textContent = label;
+          btn.addEventListener("click", () => {
+            if (btn.disabled) return;
+            retireBookingChips();
+            sendChatMessage(text);
+          });
+          row.appendChild(btn);
+        };
+
+        msg.booking.options.forEach((option) => addChip(option.label, option.label));
+        addChip("Other times", "Other times please");
+        return row;
+      }
+
+      // Disable every chip row on screen. Called when a chip is tapped and when
+      // any newer message arrives — a list is only ever answerable while it is
+      // the latest thing said.
+      function retireBookingChips(except = null) {
+        document.querySelectorAll(".booking-chips").forEach((row) => {
+          if (row === except) return;
+          row.querySelectorAll("button").forEach((btn) => {
+            btn.disabled = true;
+          });
+        });
+      }
+
+      function insertMessage(msg, options = {}) {
+        if (!msg || isMessageAlreadyRendered(msg)) return null;
+
+        const container = document.getElementById("chat-messages");
+        if (!container) return null;
+
+        const wrap = buildMessageElement(msg);
+        if (!wrap) return null;
+
+        const loader = document.getElementById("messages-top-loader");
+        const insertBefore = options.prepend
+          ? loader?.nextSibling || container.firstChild
+          : null;
+
+        if (options.prepend && insertBefore) {
+          container.insertBefore(wrap, insertBefore);
+        } else {
+          // Anything appended is newer than every offer already on screen,
+          // including this message's own chips when it is itself an offer.
+          retireBookingChips(wrap.querySelector(".booking-chips"));
+          container.appendChild(wrap);
+        }
+
+        if (msg.client_message_id && msg.sender_type === "user") {
+          optimisticUserMessages.set(msg.client_message_id, {
+            wrap,
+            bubbleEl: wrap.querySelector(".user-message-bubble"),
+            message: msg,
+          });
+        }
+
+        if (options.scroll !== false) {
+          scrollToBottom();
+        }
+
+        return wrap;
+      }
+
+      function appendMessage(msg) {
+        hideRemoteTyping();
+        const inserted = insertMessage(msg, { scroll: true, prepend: false });
+        if (
+          inserted &&
+          msg?.sender_type &&
+          msg.sender_type !== "user" &&
+          msg?.type !== "escalation"
+        ) {
+          playNotificationSound();
+        }
+        return inserted;
+      }
+
+      function renderBubbleInner(msg) {
+        const attachment = msg.attachment ||
+          (Array.isArray(msg.message_attachments) && msg.message_attachments.length
+            ? {
+              id: msg.message_attachments[0].id,
+              filename: msg.message_attachments[0].file_name,
+              content_type: msg.message_attachments[0].mime_type,
+              url:
+                msg.message_attachments[0].url ||
+                msg.message_attachments[0].absolute_url ||
+                msg.message_attachments[0].file_path,
+              file_path: msg.message_attachments[0].file_path,
+            }
+            : null) ||
+          (Array.isArray(msg.attachments) ? msg.attachments[0] : null);
+        // Offer cards / CTA buttons are bot content only — never parse the
+        // markup out of a customer's own message.
+        const isUserMsg = msg.sender_type === "user";
+        const bodyHtml = isUserMsg
+          ? renderMessageContent(msg.content)
+          : renderRichContent(bookingBubbleText(msg));
+        const attachmentHtml = renderAttachmentHtml(attachment);
+        const statusHtml = renderUploadStatusHtml(msg);
+
+        let html = bodyHtml || "";
+        if (attachmentHtml) {
+          html = html ? html + '<div class="mt-2">' + attachmentHtml + "</div>" : attachmentHtml;
+        }
+        if (statusHtml) {
+          html = html + '<div class="mt-1.5">' + statusHtml + "</div>";
+        }
+        return html;
+      }
+
+      function renderUploadStatusHtml(msg) {
+        if (msg.uploading) {
+          return `<span class="inline-flex items-center gap-1 text-[11px] text-white/90">
+        <span class="material-symbols-outlined animate-spin" style="font-size:14px">progress_activity</span>
+        <span>Uploading...</span>
+      </span>`;
+        }
+
+        if (msg.failed) {
+          const label = msg.error
+            ? escapeHtml(msg.error)
+            : msg.attachment || msg.uploading
+              ? "Upload failed"
+              : "Failed to send";
+          return `<span class="inline-flex items-center gap-1 text-[11px] text-rose-200">
+        <span class="material-symbols-outlined" style="font-size:14px">error</span>
+        <span>${label}</span>
+      </span>`;
+        }
+
+        return "";
+      }
+
+      function rerenderOptimisticMessage(entry) {
+        if (!entry?.bubbleEl || !entry?.message) return;
+        entry.bubbleEl.classList.toggle("opacity-85", Boolean(entry.message.uploading));
+        entry.bubbleEl.innerHTML = renderBubbleInner(entry.message);
+      }
+
+      function updateRenderedMessageIfExists(serverMsg) {
+        const serverId = getMessageDomId(serverMsg);
+        if (!serverId || !serverMsg?.attachment) return false;
+
+        const wrap = document.querySelector(
+          `[data-message-id="${CSS.escape(serverId)}"]`,
+        );
+        if (!wrap) return false;
+
+        const bubbleEl = wrap.querySelector(".user-message-bubble");
+        if (!bubbleEl) return false;
+
+        bubbleEl.classList.remove("opacity-85");
+        bubbleEl.innerHTML = renderBubbleInner({
+          content: serverMsg.content || "",
+          uploading: false,
+          failed: false,
+          attachment: serverMsg.attachment,
+        });
+        return true;
+      }
+
+      function applyServerMessageToOptimistic(clientMessageId, serverMsg) {
+        const entry = optimisticUserMessages.get(clientMessageId);
+        if (!entry) {
+          if (updateRenderedMessageIfExists(serverMsg)) return;
+          if (!isMessageAlreadyRendered(serverMsg)) appendMessage(serverMsg);
+          return;
+        }
+        const oldBlobUrl = entry.message?.attachment?.url;
+        entry.message.message_id = serverMsg.message_id;
+        entry.message.timestamp = serverMsg.timestamp || entry.message.timestamp;
+        entry.message.content = serverMsg.content ?? entry.message.content;
+        entry.message.uploading = false;
+        entry.message.failed = false;
+        entry.message.error = null;
+        const serverAttachment = serverMsg.attachment;
+        if (serverAttachment) {
+          entry.message.attachment = serverAttachment;
+        }
+
+        const serverId = getMessageDomId(serverMsg);
+        if (serverId) {
+          renderedMessageIds.add(serverId);
+          entry.wrap.dataset.messageId = serverId;
+        }
+
+        rerenderOptimisticMessage(entry);
+
+        const newUrl = entry.message?.attachment?.url;
+        const hasReplacementUrl =
+          typeof newUrl === "string" &&
+          newUrl.length > 0 &&
+          !newUrl.startsWith("blob:");
+        if (
+          hasReplacementUrl &&
+          typeof oldBlobUrl === "string" &&
+          oldBlobUrl.startsWith("blob:")
+        ) {
+          URL.revokeObjectURL(oldBlobUrl);
+        }
+        optimisticUserMessages.delete(clientMessageId);
+      }
+
+      function handleMessageConfirmed(payload) {
+        const clientMessageId = payload?.client_message_id;
+        const serverMsg = payload?.message;
+        if (!clientMessageId || !serverMsg) {
+          console.error("🔴 [ReplyCleverly] Message confirmed payload is invalid:", payload);
+          return;
+        };
+        applyServerMessageToOptimistic(clientMessageId, serverMsg);
+      }
+
+      function handleMessageError(payload) {
+        const clientMessageId = payload?.client_message_id;
+        const errorMessage = payload?.message || "Failed to send message.";
+
+        if (!clientMessageId) {
+          showAttachError(errorMessage);
+          return;
+        }
+
+        const entry = optimisticUserMessages.get(clientMessageId);
+        if (!entry) {
+          showAttachError(errorMessage);
+          return;
+        }
+
+        entry.message.uploading = false;
+        entry.message.failed = true;
+        entry.message.error = errorMessage;
+        rerenderOptimisticMessage(entry);
+      }
+
+      function handleUserMessageNotify(serverMsg) {
+        if (!serverMsg || isMessageAlreadyRendered(serverMsg)) return;
+
+        for (const [clientId, entry] of optimisticUserMessages) {
+          if (!entry.message?.message_id) {
+            if (
+              entry.message?.uploading &&
+              entry.message?.attachment &&
+              !serverMsg.attachment
+            ) {
+              continue;
+            }
+            applyServerMessageToOptimistic(clientId, serverMsg);
+            return;
+          }
+        }
+
+        appendMessage(serverMsg);
+      }
+
+      function handleEscalation(payload) {
+        const convId =
+          payload?.conversationId || payload?.conversation_id || conversationId;
+        appendMessage({
+          type: "escalation",
+          conversation_id: convId,
+          conversationId: convId,
+          content: payload?.content || "You've been connected to a team member.",
+          timestamp: new Date().toISOString(),
+        });
+      }
+
+      function normalizeUploadedAttachment(attachment) {
+        if (!attachment || typeof attachment !== "object") return null;
+        return {
+          id: attachment.id,
+          message_id: attachment.message_id,
+          filename: attachment.file_name,
+          content_type: attachment.mime_type,
+          size: attachment.file_size,
+          url: attachment.url || attachment.absolute_url || attachment.file_path,
+          file_path: attachment.file_path,
+          created_at: attachment.created_at,
+          metadata: attachment.metadata,
+        };
+      }
+
+      function handleAttachmentUploaded(payload) {
+        const clientMessageId = payload?.client_message_id;
+        const uploadAttachment =
+          payload?.attachment?.attachment || payload?.attachment;
+        if (!clientMessageId || !uploadAttachment) return;
+
+        applyServerMessageToOptimistic(clientMessageId, {
+          message_id: uploadAttachment.message_id,
+          timestamp: uploadAttachment.created_at,
+          content: payload?.content || "",
+          attachment: normalizeUploadedAttachment(uploadAttachment),
+        });
+      }
+
+      function handleAttachmentError(payload) {
+        const clientMessageId = payload?.client_message_id;
+        const errorMessage = payload?.message || "Upload failed.";
+
+        if (!clientMessageId) {
+          showAttachError(errorMessage);
+          return;
+        }
+
+        const entry = optimisticUserMessages.get(clientMessageId);
+        if (!entry) {
+          showAttachError(errorMessage);
+          return;
+        }
+
+        entry.message.uploading = false;
+        entry.message.failed = true;
+        entry.message.error = errorMessage;
+        rerenderOptimisticMessage(entry);
+      }
+
+      function setupOptimisticAttachmentCleanup() {
+        const container = document.getElementById("chat-messages");
+        if (!container) return;
+
+        const observer = new MutationObserver((mutations) => {
+          for (const mutation of mutations) {
+            for (const removedNode of mutation.removedNodes) {
+              if (!(removedNode instanceof HTMLElement)) continue;
+              const clientMessageId = removedNode.dataset?.clientMessageId;
+              if (!clientMessageId) continue;
+
+              const entry = optimisticUserMessages.get(clientMessageId);
+              if (!entry) continue;
+
+              const blobUrl = entry.message?.attachment?.url;
+              if (typeof blobUrl === "string" && blobUrl.startsWith("blob:")) {
+                URL.revokeObjectURL(blobUrl);
+              }
+              optimisticUserMessages.delete(clientMessageId);
+            }
+          }
+        });
+
+        observer.observe(container, { childList: true });
+      }
+
+      // ── Ensure greeting is rendered once ───────────────────────────────────
+      let greetingRendered = false;
+
+      function setLoadingOlderMessages(loading) {
+        isLoadingOlderMessages = loading;
+        const loader = document.getElementById("messages-top-loader");
+        if (loader) loader.classList.toggle("hidden", !loading);
+      }
+
+      function resetMessageList() {
+        const container = document.getElementById("chat-messages");
+        if (!container) return;
+
+        renderedMessageIds.clear();
+        const loader = document.getElementById("messages-top-loader");
+        container.innerHTML = "";
+        if (loader) container.appendChild(loader);
+        setLoadingOlderMessages(false);
+        // The intro block (banner + greeting + starter chips) survives resets.
+        renderChatIntro();
+      }
+
+      function loadConversationHistory(messages, hasMore, options = {}) {
+        // An existing conversation means the starter chips are no longer
+        // relevant — the visitor already engaged.
+        if (messages.length > 0) {
+          starterQuestionsUsed = true;
+        }
+        resetMessageList();
+        greetingRendered = true;
+        hasMoreMessages = hasMore === true;
+
+        messages.forEach((msg) => {
+          insertMessage(msg, { scroll: false, prepend: false });
+        });
+        scrollToBottom(options.scrollSmooth === true);
+      }
+
+      function prependMessages(messages, hasMore) {
+        const container = document.getElementById("chat-messages");
+        if (!container) return;
+
+        const prevHeight = container.scrollHeight;
+        const prevTop = container.scrollTop;
+
+        for (let i = messages.length - 1; i >= 0; i--) {
+          insertMessage(messages[i], { scroll: false, prepend: true });
+        }
+
+        hasMoreMessages = hasMore === true;
+        setLoadingOlderMessages(false);
+        container.scrollTop = container.scrollHeight - prevHeight + prevTop;
+      }
+
+      function setupMessagePagination() {
+        const container = document.getElementById("chat-messages");
+        if (!container) return;
+
+        container.addEventListener("scroll", () => {
+          if (!hasMoreMessages || isLoadingOlderMessages) return;
+          if (container.scrollTop > SCROLL_LOAD_THRESHOLD) return;
+
+          isLoadingOlderMessages = true;
+          setLoadingOlderMessages(true);
+          postToParent({ type: "LOAD_MORE_MESSAGES" });
+        });
+      }
+
+      // Legacy greeting bubble appended before APPEARANCE_CONFIG arrives — the
+      // intro block replaces it, so keep a handle to remove it on upgrade.
+      let legacyGreetingEl = null;
+
+      function ensureGreeting() {
+        // With wizard appearance the greeting lives in the intro block.
+        if (appearance) {
+          renderChatIntro();
+          greetingRendered = true;
+          return;
+        }
+        if (greetingRendered || !greeting) return;
+        greetingRendered = true;
+        legacyGreetingEl = appendMessage({
+          sender_type: "bot",
+          content: greeting,
+          timestamp: new Date().toISOString(),
+        });
+      }
+
+      // ── Scroll chat to bottom ───────────────────────────────────────────────
+      function scrollToBottom(smooth = false) {
+        const el = document.getElementById("chat-messages");
+        if (!el) return;
+
+        const doScroll = () => {
+          if (smooth && typeof el.scrollTo === "function") {
+            el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+          } else {
+            el.scrollTop = el.scrollHeight;
+          }
+        };
+
+        requestAnimationFrame(() => requestAnimationFrame(doScroll));
+      }
+
+      let markdownReady = false;
+      function initMarkdown() {
+        if (markdownReady || typeof marked === "undefined" || typeof DOMPurify === "undefined") {
+          return;
+        }
+        marked.setOptions({ breaks: true, gfm: true });
+        DOMPurify.addHook("afterSanitizeAttributes", (node) => {
+          if (node.tagName === "A") {
+            node.setAttribute("target", "_blank");
+            node.setAttribute("rel", "noopener noreferrer");
+          }
+        });
+        markdownReady = true;
+      }
+
+      function renderAttachmentHtml(attachment) {
+        if (!attachment) return "";
+
+        const url =
+          attachment.url ||
+          attachment.file_url ||
+          attachment.absolute_url ||
+          attachment.file_path ||
+          "";
+        const name = attachment.filename || attachment.file_name || attachment.name || "Attachment";
+        const type = attachment.content_type || attachment.mime_type || attachment.type || "";
+        const size = attachment.size || attachment.file_size;
+        const sizeLabel = Number.isFinite(Number(size))
+          ? ` (${Math.max(1, Math.round(Number(size) / 1024))} KB)`
+          : "";
+
+        if (type.startsWith("image/") && url) {
+          return `<img src="${escapeHtml(url)}" alt="${escapeHtml(name)}" class="max-w-full rounded-lg max-h-40 object-contain" loading="lazy"/>`;
+        }
+
+        if (type.startsWith("video/") && url) {
+          return `<video src="${escapeHtml(url)}" class="max-w-full rounded-lg max-h-56 bg-black" controls playsinline preload="metadata">
+        Your browser does not support video playback.
+      </video>`;
+        }
+
+        if (type === "application/pdf" && url) {
+          return `<div class="overflow-hidden rounded-lg border border-[var(--color-outline-variant)] bg-white">
+        <iframe src="${escapeHtml(url)}" title="${escapeHtml(name)}" class="block w-full h-64 bg-white" loading="lazy"></iframe>
+        <a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 px-3 py-2 text-xs underline underline-offset-2">
+          <span class="material-symbols-outlined" style="font-size:16px">picture_as_pdf</span>
+          <span>${escapeHtml(name)}${escapeHtml(sizeLabel)}</span>
+        </a>
+      </div>`;
+        }
+
+        if (url) {
+          return `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 underline underline-offset-2">
+        <span class="material-symbols-outlined" style="font-size:16px">description</span>
+        <span>${escapeHtml(name)}${escapeHtml(sizeLabel)}</span>
+      </a>`;
+        }
+
+        return `<span class="inline-flex items-center gap-1 opacity-90">
+      <span class="material-symbols-outlined" style="font-size:16px">description</span>
+      <span>${escapeHtml(name)}${escapeHtml(sizeLabel)}</span>
+    </span>`;
+      }
+
+      /**
+       * Make an unlinked image open the picture itself in a new tab.
+       *
+       * A knowledge image the business gave no link of its own arrives as a
+       * plain <img>, which is inert — and a product diagram capped at 200px in
+       * a phone-width chat is exactly the thing a customer taps to read. So the
+       * image becomes its own destination. An image ALREADY inside an <a> is
+       * left alone: that link is the business's own choice of where the tap
+       * goes, and it outranks this fallback.
+       *
+       * Runs on already-sanitized markup, and only ever adds an href copied
+       * from a src DOMPurify has passed, restricted again to http/https here.
+       */
+      function linkBareImagesToThemselves(root) {
+        root.querySelectorAll("img").forEach((img) => {
+          if (img.closest("a")) return;
+          const href = sanitizePoweredByUrl(img.getAttribute("src") || "");
+          if (!href) return;
+          const link = document.createElement("a");
+          link.setAttribute("href", href);
+          link.setAttribute("target", "_blank");
+          link.setAttribute("rel", "noopener noreferrer");
+          link.className = "msg-md-img-link";
+          img.replaceWith(link);
+          link.appendChild(img);
+        });
+      }
+
+      function renderMessageContent(str) {
+        const text = String(str ?? "");
+        if (!text) return "";
+
+        initMarkdown();
+        if (markdownReady) {
+          const html = marked.parse(text, { async: false });
+          const clean = DOMPurify.sanitize(html, {
+            USE_PROFILES: { html: true },
+          });
+          // Safe: `clean` has already been through DOMPurify. Re-parsing it into
+          // a detached node is only so the images can be wrapped as DOM rather
+          // than by patching HTML with a regex.
+          const holder = document.createElement("div");
+          holder.innerHTML = clean;
+          linkBareImagesToThemselves(holder);
+          return holder.innerHTML;
+        }
+        return escapeHtml(text).replace(/\n/g, "<br>");
+      }
+
+      // ── Rich bot content: [[card|k=v|…]] offer cards + [[cta:Label|URL]] ──────
+      // The AI may embed offer/upsell cards and CTA buttons in its reply using
+      // the same markup the dashboard uses. We parse those tokens out, render
+      // them as safe DOM (every value escaped; URLs restricted to http/https),
+      // and markdown-render the plain text between them.
+      //
+      // Hard cap: at most MAX_OFFER_CARDS cards per message. A flood of card
+      // tokens from the model can never blow up the chat UI — extras are
+      // dropped. CTA buttons are lightweight and not capped.
+      const MAX_OFFER_CARDS = 3;
+      const RICH_TOKEN_RE = /\[\[(?:cta:([^|\]]+)\|([^\]]+)|card\|([^\]]+))\]\]/gi;
+
+      function renderCtaButtonHtml(label, url) {
+        const safe = sanitizePoweredByUrl(url);
+        if (!safe || !label) return "";
+        return (
+          '<a href="' + escapeHtml(safe) + '" target="_blank" rel="noopener noreferrer" ' +
+          'style="display:inline-flex;align-items:center;gap:6px;margin-top:8px;padding:8px 14px;' +
+          'border-radius:10px;background:var(--color-primary);color:var(--color-on-primary);' +
+          'font-weight:700;font-size:13px;text-decoration:none">' + escapeHtml(label) + "</a>"
+        );
+      }
+
+      function renderOfferCardHtml(raw) {
+        const f = {};
+        raw.split("|").forEach((pair) => {
+          const i = pair.indexOf("=");
+          if (i > 0) f[pair.slice(0, i).trim().toLowerCase()] = pair.slice(i + 1).trim();
+        });
+        const image = sanitizePoweredByUrl(f.image);
+        const url = sanitizePoweredByUrl(f.url);
+        const parts = [
+          '<div class="rc-offer-card" style="margin-top:10px;border:1px solid var(--color-outline-variant);' +
+          'border-radius:14px;overflow:hidden;background:var(--color-surface-container-high);max-width:280px">',
+        ];
+        if (image) {
+          parts.push(
+            '<img src="' + escapeHtml(image) + '" alt="" loading="lazy" ' +
+            'style="display:block;width:100%;max-height:160px;object-fit:cover"/>',
+          );
+        }
+        parts.push('<div style="padding:12px 14px;display:flex;flex-direction:column;gap:6px">');
+        if (f.title)
+          parts.push('<div style="font-size:15px;font-weight:800;color:var(--color-on-surface)">' + escapeHtml(f.title) + "</div>");
+        if (f.subtitle)
+          parts.push('<div style="font-size:12.5px;color:var(--color-on-surface-variant)">' + escapeHtml(f.subtitle) + "</div>");
+        if (f.price)
+          parts.push('<div style="font-size:15px;font-weight:800;color:var(--color-primary)">' + escapeHtml(f.price) + "</div>");
+        if (f.desc)
+          parts.push('<div style="font-size:13px;line-height:1.5;color:var(--color-on-surface)">' + escapeHtml(f.desc) + "</div>");
+        if (f.btn && url) {
+          parts.push(
+            '<a href="' + escapeHtml(url) + '" target="_blank" rel="noopener noreferrer" ' +
+            'style="align-self:flex-start;margin-top:4px;padding:8px 14px;border-radius:10px;' +
+            'background:var(--color-primary);color:var(--color-on-primary);font-weight:700;font-size:13px;' +
+            'text-decoration:none">' + escapeHtml(f.btn) + "</a>",
+          );
+        }
+        // Terms & conditions — fine print at the bottom of the card. `pre-line`
+        // keeps any line breaks the model emits (it's told to join terms with
+        // " · ", but a stray newline still renders sensibly).
+        if (f.tc)
+          parts.push(
+            '<div style="font-size:11px;line-height:1.45;color:var(--color-on-surface-variant);white-space:pre-line;margin-top:2px">' +
+            escapeHtml(f.tc) + "</div>",
+          );
+        parts.push("</div></div>");
+        return parts.join("");
+      }
+
+      function renderRichContent(str) {
+        const raw = String(str ?? "");
+        if (!raw) return "";
+        // Fast path: no markup → plain markdown (the common case).
+        if (raw.indexOf("[[") === -1) return renderMessageContent(raw);
+
+        let out = "";
+        let last = 0;
+        let cardCount = 0;
+        let m;
+        RICH_TOKEN_RE.lastIndex = 0;
+        while ((m = RICH_TOKEN_RE.exec(raw))) {
+          if (m.index > last) out += renderMessageContent(raw.slice(last, m.index));
+          if (m[1] !== undefined && m[2] !== undefined) {
+            out += renderCtaButtonHtml(m[1].trim(), m[2].trim());
+          } else if (m[3] !== undefined) {
+            if (cardCount < MAX_OFFER_CARDS) {
+              out += renderOfferCardHtml(m[3]);
+              cardCount += 1;
+            }
+            // Over the cap → drop silently so the UI stays clean.
+          }
+          last = RICH_TOKEN_RE.lastIndex;
+        }
+        if (last < raw.length) out += renderMessageContent(raw.slice(last));
+        return out;
+      }
+
+      // ── Init ────────────────────────────────────────────────────────────────
+      injectHeaders();
+      applyBotAvatar(botAvatarUrl);
+      setupWelcome();
+      setupChat();
+      setupOptimisticAttachmentCleanup();
+      showScreen(initScreen);
+      notifyReady();
+    })();
+  </script>
+</body>
+
+</html>

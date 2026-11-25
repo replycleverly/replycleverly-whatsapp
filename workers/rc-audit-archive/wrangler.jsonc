@@ -1,0 +1,49 @@
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "rc-audit-archive",
+	"main": "src/index.ts",
+	"compatibility_date": "2026-07-06",
+	"observability": {
+		"enabled": true,
+		"head_sampling_rate": 1
+	},
+	"triggers": {
+		// Daily at 01:00 UTC (04:00 UTC+3) — offset from the billing cron (00:00
+		// UTC) so they don't contend. Daily (≥1h interval) schedules get the
+		// 15-minute CPU tier; the worker's own RUN_BUDGET_MS guards wall time and
+		// leftovers roll to the next day.
+		"crons": [
+			"0 1 * * *"
+			// "*/5 * * * *"
+		]
+	},
+	"env": {
+		"dev": {
+			"vars": {
+				"APP_URL": "https://replycleverly.xyz"
+			},
+			"preview_urls": false,
+			"workers_dev": false
+		},
+		"staging": {
+			"vars": {
+				"APP_URL": "https://app.replycleverly.xyz"
+			},
+			"preview_urls": false,
+			"workers_dev": false
+		},
+		"production": {
+			"vars": {
+				"APP_URL": "https://app.replycleverly.com"
+			},
+			"preview_urls": false,
+			"workers_dev": false
+		}
+	}
+	// Secrets (wrangler secret put):
+	//   CRON_SECRET — must match the dashboard's CRON_SECRET env
+	//
+	// R2 credentials live on the DASHBOARD (not this worker): CF_ACCOUNT_ID,
+	// R2_ACCESS_KEY, R2_ACCESS_KEY_SECRET, and optionally R2_BUCKET_NAME
+	// (default "rc-uploads-prod"). This worker only triggers the endpoint.
+}

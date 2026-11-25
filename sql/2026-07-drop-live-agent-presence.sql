@@ -1,0 +1,11 @@
+-- Presence/capacity consolidation (applied to the primary Supabase project on
+-- 2026-07-10 via MCP migration `drop_live_agent_presence`; run manually on
+-- other environments).
+--
+-- Agent availability now lives on user_profile.agent_availability_status (the
+-- flag the chat worker's assignment eligibility already used), capacity on
+-- user_profile.agent_max_capacity, and load is derived from conversations
+-- (assigned_agent_id + status='open'). Live socket presence is owned by the
+-- worker's TeamPresence Durable Object. live_agent_presence was a drifting
+-- duplicate of all three.
+DROP TABLE IF EXISTS public.live_agent_presence;

@@ -1,0 +1,56 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "rc-webhook-consumer",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-07-06",
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1
+  },
+  "queues": {
+    "consumers": [
+      {
+        // Queue NAME (the app publishes by queue ID via REST — same queue).
+        "queue": "rc-webhooks-production",
+        "max_batch_size": 10,
+        "max_batch_timeout": 5,
+        // Initial attempt + 6 retries; per-message retry() sets the
+        // exponential backoff delay. The last attempt ends the delivery as
+        // `failed` in webhook_deliveries (replayable from the dashboard) rather
+        // than being dropped. Keep in step with MAX_RETRIES in src/index.ts.
+        "max_retries": 6
+      }
+    ]
+  },
+
+  // Production is the top-level config above (kept un-suffixed so the live
+  // worker is not renamed). Staging is a separate worker on its own queue, so a
+  // QA delivery never lands on, or is retried by, the production consumer.
+  //   Queue:   rc-webhooks-qa — the one rc-widget-websocket's staging env
+  //            publishes to, and the one CLOUDFLARE_QUEUE_ID names for the
+  //            staging dashboard. Must exist before the first staging deploy
+  //            (the deploy workflow creates it if missing).
+  //   Secrets: SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY of the STAGING Supabase
+  //            project, from the "staging" GitHub environment.
+  "env": {
+    "staging": {
+      "name": "rc-webhook-consumer-staging",
+      "observability": {
+        "enabled": true,
+        "head_sampling_rate": 1
+      },
+      "queues": {
+        "consumers": [
+          {
+            "queue": "rc-webhooks-qa",
+            "max_batch_size": 10,
+            "max_batch_timeout": 5,
+            // Keep in step with MAX_RETRIES in src/index.ts.
+            "max_retries": 6
+          }
+        ]
+      }
+    }
+  }
+  // Secrets (set by the deploy workflow): SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
+}

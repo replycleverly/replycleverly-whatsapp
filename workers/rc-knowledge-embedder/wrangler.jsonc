@@ -1,0 +1,59 @@
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "rc-knowledge-embedder-production",
+	"main": "src/index.ts",
+	"compatibility_date": "2026-07-06",
+	// HTTP worker: Cloud Run + the dashboard POST here after writing NULL-embedding
+	// rows. Reached via its workers.dev URL — set that URL as EMBEDDER_WORKER_URL on
+	// the Cloud Run service and in the dashboard env. Every request is gated by the
+	// x-webhook-key secret, so the public workers.dev endpoint is safe.
+	"workers_dev": true,
+	"preview_urls": false,
+	"observability": {
+		"enabled": true,
+		"head_sampling_rate": 1
+	},
+	// Native Workers AI binding — env.AI.run('@cf/baai/bge-m3', { text }).
+	"ai": {
+		"binding": "AI",
+		"remote": true
+	},
+	"routes": [
+		{
+			"pattern": "embedder.replycleverly.com",
+			"custom_domain": true
+		}
+	],
+	"env": {
+		// Deployed with `wrangler deploy --env staging`.
+		"staging": {
+			"name": "rc-knowledge-embedder-staging",
+			"workers_dev": true,
+			"routes": [
+				{
+					"pattern": "embedder.replycleverly.xyz",
+					"custom_domain": true
+				}
+			],
+			"preview_urls": false,
+			"observability": {
+				"enabled": true,
+				"head_sampling_rate": 1
+			},
+			"ai": {
+				"binding": "AI",
+				"remote": true
+			}
+		}
+	}
+	// Secrets (managed by .github/workflows/deploy-knowledge-embedder.yml via
+	// `wrangler secret bulk`, per GitHub environment — or set manually with
+	// `wrangler secret put [--env staging]`):
+	//   SUPABASE_URL              — project URL (a secret, not a var, so each
+	//                               environment gets its own — staging vs prod)
+	//   SUPABASE_SERVICE_ROLE_KEY — reads + writes knowledge_document_chunks
+	//   WEBHOOK_SECRET_KEY        — shared x-webhook-key; MUST equal the value the
+	//                               callers send (they read their own
+	//                               WEBHOOK_SECRET_KEY env, not a separate key)
+	// For local `wrangler dev`, put these in workers/rc-knowledge-embedder/.dev.vars.
+}

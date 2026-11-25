@@ -1,0 +1,13 @@
+# Supabase CLI project config.
+#
+# Deliberately minimal: this repo does not run the local Supabase stack
+# (`supabase start`). The CLI is used for one thing — applying the migrations in
+# supabase/migrations to a REMOTE project, driven by
+# .github/workflows/supabase-migrations.yml, which passes `--db-url` and never
+# links. `project_id` is only a local label; the target project is whatever the
+# connection string in that environment's DATABASE_URL points at.
+project_id = "replycleverly-dashboard"
+
+[db]
+# Match the production Postgres major version (17.6 on Supabase).
+major_version = 17

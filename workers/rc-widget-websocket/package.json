@@ -1,0 +1,37 @@
+{
+	"name": "rc-widget-websocket",
+	"version": "0.0.0",
+	"private": true,
+	"scripts": {
+		"deploy": "wrangler deploy",
+		"dev": "wrangler dev --env dev",
+		"dev:remote": "wrangler dev --env dev --remote",
+		"test:widget": "node local-test/serve.mjs",
+		"start": "wrangler dev",
+		"cf-typegen": "wrangler types",
+		"format": "prettier --write .",
+		"format:check": "prettier --check .",
+		"test": "node --experimental-strip-types utils/allowed-domains.test.ts && node --experimental-strip-types utils/knowledge-tool.test.ts && node --experimental-strip-types utils/csat-rating.test.ts && node --experimental-strip-types utils/conversation-lifecycle.test.ts && node --experimental-strip-types utils/contact-extraction.test.ts && node --experimental-strip-types utils/closing-intent.test.ts && node --experimental-strip-types utils/intent-context.test.ts && node --experimental-strip-types utils/keyword-terms.test.ts && node --experimental-strip-types utils/business-profile.test.ts && node --experimental-strip-types utils/sufficiency.test.ts && node --experimental-strip-types utils/escalation-detector.test.ts && node --experimental-strip-types utils/fallback-mode.test.ts && node --experimental-strip-types utils/handover-state.test.ts && node --experimental-strip-types utils/rich-media.test.ts && node --experimental-strip-types utils/user-agent.test.ts && node --experimental-strip-types utils/booking-intent.test.ts && node --experimental-strip-types utils/booking-flow.test.ts && node --experimental-strip-types utils/ai-labelling.test.ts && node --experimental-strip-types utils/telegram-text.test.ts && node --experimental-strip-types utils/message-text.test.ts && node --experimental-strip-types utils/channel-surface.test.ts && node --experimental-strip-types utils/team-metadata.test.ts && node --experimental-strip-types utils/agent-request-reason.test.ts && node --experimental-strip-types utils/contact-tools.test.ts",
+		"logs:qa": "wrangler tail rc-widget-websocket-staging",
+		"logs:prod": "wrangler tail rc-widget-websocket-production && node --experimental-strip-types utils/wa-campaign-extract.test.ts"
+	},
+	"devDependencies": {
+		"@types/jsonwebtoken": "^9.0.10",
+		"@types/node": "^25.9.1",
+		"@types/pg": "^8.20.0",
+		"prettier": "^3.6.2",
+		"typescript": "^5.5.2",
+		"wrangler": "^4.98.0"
+	},
+	"dependencies": {
+		"@aws-sdk/client-s3": "^3.1085.0",
+		"@google/genai": "^2.8.0",
+		"@supabase/supabase-js": "^2.107.0",
+		"hono": "^4.12.23",
+		"jsonwebtoken": "^9.0.3",
+		"partyserver": "^0.5.6",
+		"pg": "^8.21.0",
+		"uuid": "^14.0.0",
+		"zod": "^4.4.3"
+	}
+}

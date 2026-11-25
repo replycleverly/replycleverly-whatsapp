@@ -1,0 +1,76 @@
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "rc-knowledge-index-trigger",
+	"main": "src/index.ts",
+	"compatibility_date": "2026-07-06",
+	// Queue consumer only — no HTTP surface, so skip the workers.dev route
+	// (also lets deploys succeed on accounts with no workers.dev subdomain).
+	"workers_dev": false,
+	"observability": {
+		"enabled": true,
+		"head_sampling_rate": 1
+	},
+	"queues": {
+		"consumers": [
+			{
+				// Fed by the R2 bucket event notification on rc-knowledge-source
+				// (see README for the one-time setup commands).
+				"queue": "rc-knowledge-source-events-production",
+				"max_batch_size": 10,
+				"max_batch_timeout": 5,
+				// The uploaded_knowledge_files row is inserted AFTER the R2 PUT,
+				// so the first attempt can race it — per-message retry() sets an
+				// explicit delay. Cloud Run 5xx (incl. a Gemini overload) backs
+				// off exponentially, so these 8 retries span ~2h; the consumer
+				// marks the row FAILED on the final delivery. Keep MAX_RETRIES in
+				// src/index.ts in sync with this value.
+				"max_retries": 8
+			}
+		]
+	},
+	"vars": {
+		"CLOUD_RUN_URL": "https://knowledge-doc-handler-196272465268.me-central1.run.app"
+	},
+	// No top-level "vars" block on purpose: production reads CLOUD_RUN_URL from
+	// the secret set by hand after each Cloud Run deploy, and a var of the same
+	// name would be re-uploaded as plain text on every deploy and clobber it
+	// (vars and secrets share one binding namespace on a Worker).
+	"env": {
+		// Deployed with `wrangler deploy --env staging` (via
+		// .github/workflows/deploy-knowledge-worker.yml). Consumes its own
+		// queue fed by the staging bucket's event notification — create both
+		// once before the first deploy (see README "Staging" section).
+		"staging": {
+			"name": "rc-knowledge-index-trigger-staging",
+			"workers_dev": false,
+			"observability": {
+				"enabled": true,
+				"head_sampling_rate": 1
+			},
+			"queues": {
+				"consumers": [
+					{
+						"queue": "rc-knowledge-source-events-staging",
+						"max_batch_size": 10,
+						"max_batch_timeout": 5,
+						// Keep in sync with MAX_RETRIES in src/index.ts.
+						"max_retries": 8
+					}
+				]
+			},
+			// Staging keeps CLOUD_RUN_URL as a var (there is no staging secret of
+			// that name — this value IS the binding). Setting one would be
+			// pointless: this var overwrites it on every deploy.
+			"vars": {
+				"CLOUD_RUN_URL": "https://knowledge-doc-handler-staging-1078318334714.me-central1.run.app"
+			}
+		}
+	}
+	// Secrets (wrangler secret put [--env staging]):
+	//   SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY  — doc_id lookup
+	//   CLOUD_RUN_URL                            — e.g. https://knowledge-doc-handler-xyz.a.run.app
+	//                                              (set manually after each Cloud Run deploy)
+	//   WEBHOOK_SECRET_KEY                       — shared x-webhook-key secret
+	// All but CLOUD_RUN_URL are pushed by the deploy workflow from GitHub
+	// environment secrets; CLOUD_RUN_URL is always set manually.
+}

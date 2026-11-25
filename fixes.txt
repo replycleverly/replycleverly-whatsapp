@@ -1,0 +1,37 @@
+Auth & sign-in
+3. Google sign-in shows supabase.co — replace with replycleverly.com (he confirms he wants to pay the extra $10 for the custom-domain service).
+15. Agent invitation email lands in spam, and the "accept invitation" link errors with "Email link is invalid or has expired" (though a later manual login worked) — fix the link.
+16. On password reset, the password text shows white-on-white (only visible with Cmd+A) — make the text black.
+17. Setting a new password fails with "Could not update password. Auth session missing!" — fix.
+
+Marketing
+8. Keep "Coming soon" for now; Phase 2 will add WhatsApp, SMS, and email marketing campaigns.
+
+Profile
+11. There's an option to change the organization name — he's unsure where that change applies and wants it explained.
+
+Members
+12. Remove the Export option from the Members section.
+13. Column heading "Scope" should say "Business Name".
+14. Replace the generic welcome email with his provided copy — subject "Welcome to ReplyCleverly. Your journey starts here." with full body text (it's written out in the sheet, including the {{first_name}} placeholder and dashboard link).
+
+Live Agents
+18. "Max chat" shown on a new agent account isn't wanted. Desired behavior: if a customer asks for a human and no agent is available, auto-create a ticket; if an agent exists, show the customer they're in a queue.
+
+AI Agent / Knowledge Base
+23. Clicking Save throws an error (screenshot referenced) — likely why the AI can't save the business name.
+24. Uploading an image immediately jumps to "training" — Save & Train should be a manual button clicked after all info is entered (Knowledge Base > Image).
+25. File upload hangs on "training" forever — fix, and add a Save & Train step after upload (Knowledge Base > Files).
+26. Image upload not working in Knowledge Base > Upsell — same fix: enter all info first, then Save & Train.
+
+AI Testing
+27. Responses show **** — fix.
+28. AI keeps re-asking the same ticket-pricing question repeatedly.
+29. Remove hyphens (-) from AI responses.
+30. AI couldn't find the HSE policy — it's linked in the website footer, but crawling isn't following hyperlinks. Fix (marked very important), and website indexing should re-run automatically every day by default.
+31. When a user follows up on an existing issue (kids below 3 years), the AI re-asks for details already given — it should instead say "I've added this question to your existing ticket number."
+
+Deployment
+32. Website isn't connected (widget not added, toggle off) yet status shows "Connected" — fix; also "Not connected" wraps to two lines and should be one.
+
+A few notes: several rows reference attached images (rows 9, 23) that aren't retrievable from the CSV export, so if you need those screenshots you'll have to open the sheet in the browser. Rows 33–45 are empty. Want me to turn these into a prioritized task list, or start working on any of them?

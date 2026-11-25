@@ -1,0 +1,19 @@
+{
+	"name": "rc-knowledge-embedder",
+	"version": "0.1.0",
+	"private": true,
+	"scripts": {
+		"deploy": "wrangler deploy",
+		"dev": "wrangler dev",
+		"typecheck": "tsc --noEmit",
+		"cf-typegen": "wrangler types"
+	},
+	"dependencies": {
+		"@supabase/supabase-js": "^2.107.0"
+	},
+	"devDependencies": {
+		"@cloudflare/workers-types": "^5.20260708.1",
+		"typescript": "^5.5.0",
+		"wrangler": "^4.0.0"
+	}
+}

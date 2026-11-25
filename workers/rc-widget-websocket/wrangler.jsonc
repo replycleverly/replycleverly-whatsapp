@@ -1,0 +1,564 @@
+/**
+ * For more details on how to configure Wrangler, refer to:
+ * https://developers.cloudflare.com/workers/wrangler/configuration/
+ *
+ * Durable Object bindings:
+ *   CHAT_ROOM         — one ChatRoom per conversation_id
+ *   TEAM_PRESENCE     — one TeamPresence per team_id (agent routing/presence)
+ *   AGENT_DISPATCHER  — one AgentDispatcher per team_id (FIFO agent assignment queue)
+ *
+ * Secrets (wrangler secret put):
+ *   SUPABASE_SERVICE_KEY
+ *   GEMINI_API_KEY
+ *   WIDGET_SESSION_SECRET   - HMAC signing key for visitor session tokens
+ *   RC_API_KEY              - trusted-server API key for internal metadata refresh endpoints
+ *   META_APP_SECRET         - App Secret of OUR Tech-Provider WhatsApp app; verifies X-Hub-Signature-256 for
+ *                             auth_provider = 'meta_embedded' rows only. OAuth-connected (auth_provider =
+ *                             'nango') IG/FB/TikTok rows do NOT use an env var: their platform app secret is
+ *                             entered once in Nango and synced to Vault as channel_app_<channel>, decrypted
+ *                             in utils/channel-connections.ts. Manual rows verify against their own
+ *                             appSecret credential in Vault; they never fall back to either.
+ *   META_VERIFY_TOKEN       - hub.verify_token for OUR Meta app's webhook subscription (GET handshake),
+ *                             accepted for instagram/facebook/messenger only, never for whatsapp
+ *   QDRANT_API_KEY          - Qdrant Cloud cluster api key (vector search). Paired with the QDRANT_URL /
+ *                             QDRANT_COLLECTION / RETRIEVAL_MODE vars below. Absent ⇒ vector search off,
+ *                             retrieval falls back to the whole-KB dump (see utils/retrieval.ts).
+ *   QDRANT_URL              - Qdrant cluster base URL (may be a var instead of a secret).
+ *
+ * Retrieval vars (per-env, below): RETRIEVAL_MODE ("pgvector" | "qdrant"; else whole-KB), QDRANT_COLLECTION,
+ *   RERANK_MODE ("on"=Flash-Lite rerank), GROUNDING_MODE ("log"|"enforce"|off).
+ *
+ * Hyperdrive (connection pooling for Postgres):
+ *   wrangler hyperdrive create rc-widget-db --connection-string "$DATABASE_URL"
+ *   wrangler hyperdrive create rc-widget-db-read --connection-string "$DATABASE_URL_READ"
+ *   Replace the placeholder ids below with the ids from `wrangler hyperdrive list`.
+ *   Local dev: set CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE and
+ *   CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE_READ to your .dev.vars URLs.
+ *
+ * KV:
+ *   EMBEDDING_CACHE     - cached query embeddings (utils/embedding-cache.ts)
+ *   WIDGET_CONFIG_CACHE - cached chatbot_scripts + whitelabel lookup, keyed by widget token
+ *                         (utils/widget-config-cache.ts). widgetMiddleware runs on every
+ *                         /widget/* request, so this removes 2-3 Supabase round trips per
+ *                         visitor poll. Create one namespace per environment:
+ *                           wrangler kv namespace create rc-widget-config-cache --env staging
+ *                           wrangler kv namespace create rc-widget-config-cache --env production
+ *                         then replace the PLACEHOLDER ids below with the real ones.
+ *                         The binding is OPTIONAL at runtime: when it is missing or errors the
+ *                         worker falls through to the database, so behaviour is unchanged —
+ *                         just uncached. Deploys DO require a valid id, though.
+ *
+ * Vars:
+ *   R2_PUBLIC_URL           - public base URL for attachment files (custom domain or r2.dev)
+ *
+ * R2 (Worker bindings — no access keys involved):
+ *   ATTACHMENTS_BUCKET       chat attachments; served publicly through R2_PUBLIC_URL.
+ *                            Create bucket "rc-widget-attachments" (or update bucket_name below).
+ *   VOICE_RECORDINGS_BUCKET  voice-call recordings. MUST stay PRIVATE: no custom domain and no
+ *                            r2.dev subdomain, so nothing can reach it except the Worker (write)
+ *                            and the dashboard (signed links). Buckets: rc-voice-recordings
+ *                            (production / dev) and rc-voice-recordings-qa (staging). They must
+ *                            exist before deploy — a binding to a missing bucket fails the deploy.
+ */
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "rc-widget-websocket",
+	"main": "src/index.ts",
+	"compatibility_date": "2026-06-04",
+	"observability": {
+		"enabled": true
+	},
+	"upload_source_maps": true,
+	"compatibility_flags": [
+		"nodejs_compat"
+	],
+	// Daily sweep: auto-resolve conversations idle for AUTO_RESOLVE_IDLE_DAYS (default 7).
+	"triggers": {
+		// Daily idle sweep, plus the YouTube comment poll (YOUTUBE_POLL_CRON in
+		// src/index.ts — YouTube has no webhook, so comments are polled).
+		"crons": [
+			"0 3 * * *",
+			"*/10 * * * *"
+		]
+	},
+	"hyperdrive": [
+		{
+			"binding": "HYPERDRIVE",
+			"id": "00000000-0000-0000-0000-000000000001"
+		},
+		{
+			"binding": "HYPERDRIVE_READ",
+			"id": "00000000-0000-0000-0000-000000000002"
+		}
+	],
+	"r2_buckets": [
+		{
+			"binding": "ATTACHMENTS_BUCKET",
+			"bucket_name": "rc-widget-attachments"
+		},
+		{
+			"binding": "VOICE_RECORDINGS_BUCKET",
+			"bucket_name": "rc-voice-recordings"
+		}
+	],
+	// Workers AI — query embedding via env.AI.run('@cf/baai/bge-m3', { text }).
+	"ai": {
+		"binding": "AI"
+	},
+	"env": {
+		"dev": {
+			"vars": {
+				"SUPABASE_URL": "https://eyimmgycowgjxqcsuftt.supabase.co",
+				"R2_PUBLIC_URL": "https://widget-bucket.ping-me.io",
+				"SUPPORT_EMAIL_FROM": "team@craftingcodes.org",
+				// Dashboard origin used for POST /api/internal/ticket-alert (the
+				// "Email my team" alert must be sent by the app, over the
+				// business's own SMTP) and POST /api/internal/booking/* (chat
+				// appointment booking). Empty = alert emails are skipped and
+				// booking turns escalate to a person.
+				// `npm run dev` in the dashboard serves on 3000.
+				"APP_BASE_URL": "http://localhost:3000",
+				// Vector retrieval (Qdrant). RETRIEVAL_MODE="qdrant" turns it on;
+				// anything else (incl. empty) keeps the whole-KB dump. QDRANT_URL +
+				// QDRANT_API_KEY are set via `wrangler secret put` per env.
+				"RETRIEVAL_MODE": "",
+				"QDRANT_COLLECTION": "rc_knowledge_chunks",
+				"RERANK_MODE": "",
+				"GROUNDING_MODE": "",
+				// Intent-engine fallback model (OpenAI), used only when DeepSeek does
+				// not answer. Empty = the code default (see
+				// lib/constants/escalation-detector.constants.ts). The key itself is
+				// a secret: `wrangler secret put OPENAI_API_KEY`.
+				"OPENAI_INTENT_MODEL": "",
+				// External API planner: "" / "json" = the JSON-prompt planner (default),
+				// "tools" = native Gemini function calling, "shadow" = run both and log
+				// the difference (planner_shadow) but act on the JSON one. Set from the
+				// EXTERNAL_API_PLANNER GitHub variable on deploy; see
+				// workers/rc-widget-websocket/docs/ai-tool-calling.md.
+				"EXTERNAL_API_PLANNER": "",
+				// How the answer model reports the details a customer volunteers:
+				// "" / "json" = two fields of its JSON answer (default); "tools" = it
+				// calls save_contact_details instead. Set from the CONTACT_CAPTURE
+				// GitHub variable on deploy; see utils/contact-tools.ts.
+				"CONTACT_CAPTURE": "",
+				// Lets the answer model search the knowledge base again with its own
+				// wording before it concedes: "" = off (default); "tools" = it may call
+				// search_knowledge. Set from the KNOWLEDGE_TOOL GitHub variable on
+				// deploy; see utils/knowledge-tool.ts.
+				"KNOWLEDGE_TOOL": "",
+				// GetGabs webhook source allowlist (comma-separated IPv4/IPv6 addresses).
+				// Required: the only authentication on the GetGabs webhook. Empty = every delivery is rejected.
+				// Set from the GETGABS_WEBHOOK_IPS GitHub variable on deploy.
+				"GETGABS_WEBHOOK_IPS": "",
+				// TEMPORARY — origin Instagram/Facebook/Threads webhooks are relayed
+				// to (routes/channel-webhook.ts). Empty = off. Set from the
+				// META_WEBHOOK_FORWARD_URL GitHub variable on the staging deploy only.
+				"META_WEBHOOK_FORWARD_URL": ""
+			},
+			"hyperdrive": [
+				{
+					"binding": "HYPERDRIVE",
+					"id": "05d5c37bd9c641f4ba304b684d40d739",
+					"localConnectionString": "postgresql://postgres.eyimmgycowgjxqcsuftt:5ClOk5pUF4nFS3Lk@aws-1-eu-west-2.pooler.supabase.com:6543/postgres"
+				},
+				{
+					"binding": "HYPERDRIVE_READ",
+					"id": "05d5c37bd9c641f4ba304b684d40d739",
+					"localConnectionString": "postgresql://postgres.eyimmgycowgjxqcsuftt:5ClOk5pUF4nFS3Lk@aws-1-eu-west-2.pooler.supabase.com:6543/postgres"
+				}
+			],
+			"r2_buckets": [
+				{
+					"binding": "ATTACHMENTS_BUCKET",
+					"bucket_name": "rc-widget-attachments"
+					// "remote": true,
+				},
+				{
+					"binding": "VOICE_RECORDINGS_BUCKET",
+					"bucket_name": "rc-voice-recordings"
+				}
+			],
+			"ai": {
+				"binding": "AI"
+			},
+			"durable_objects": {
+				"bindings": [
+					{
+						"class_name": "ChatRoom",
+						"name": "CHAT_ROOM"
+					},
+					{
+						"class_name": "TeamPresence",
+						"name": "TEAM_PRESENCE"
+					},
+					{
+						"class_name": "TeamMetadataDO",
+						"name": "TEAM_METADATA"
+					},
+					{
+						"class_name": "AgentDispatcher",
+						"name": "AGENT_DISPATCHER"
+					}
+				]
+			},
+			"migrations": [
+				{
+					"new_sqlite_classes": [
+						"ChatRoom"
+					],
+					"tag": "v1"
+				},
+				{
+					"new_sqlite_classes": [
+						"TeamPresence"
+					],
+					"tag": "v2"
+				},
+				{
+					"new_sqlite_classes": [
+						"TeamMetadataDO"
+					],
+					"tag": "v3"
+				},
+				{
+					"new_sqlite_classes": [
+						"AgentDispatcher"
+					],
+					"tag": "v4"
+				}
+			],
+			"kv_namespaces": [
+				{
+					"binding": "EMBEDDING_CACHE",
+					"id": "00000000-0000-0000-0000-000000000003",
+					"preview_id": "00000000-0000-0000-0000-000000000004"
+				},
+				{
+					"binding": "WIDGET_CONFIG_CACHE",
+					"id": "00000000-0000-0000-0000-000000000005",
+					"preview_id": "00000000-0000-0000-0000-000000000006"
+				}
+			],
+			"queues": {
+				"producers": [
+					{
+						"binding": "WEBHOOK_QUEUE",
+						"queue": "rc-webhooks"
+					}
+				]
+			}
+		},
+		"staging": {
+			// No explicit name → deploys as "rc-widget-websocket-staging",
+			// keeping it isolated from the production worker below.
+			//
+			// Smart Placement moves fetch-handler execution next to the services
+			// this worker actually talks to (Supabase/Hyperdrive in eu-west-2)
+			// instead of running in whatever colo the visitor lands in. Requests
+			// were being served from HKG, and Google refuses generateContent from
+			// there with 400 FAILED_PRECONDITION ("User location is not supported
+			// for the API use"), which silently killed every AI reply.
+			//
+			// NOTE: this covers the fetch handlers ONLY — Cloudflare excludes
+			// Durable Objects from Smart Placement, and the widget's Gemini call
+			// runs inside ChatRoom. DO_LOCATION_HINT below is what pins those.
+			"placement": {
+				"mode": "smart"
+			},
+			"vars": {
+				// Region for NEWLY created Durable Objects (utils/do-location.ts).
+				// Not retroactive: rooms that already exist keep their region, so
+				// conversations started before this shipped stay where they were.
+				"DO_LOCATION_HINT": "weur",
+				"SUPABASE_URL": "https://eyimmgycowgjxqcsuftt.supabase.co",
+				"R2_PUBLIC_URL": "https://qa-bucket.replycleverly.xyz",
+				"SUPPORT_EMAIL_FROM": "team@craftingcodes.org",
+				// Staging dashboard origin for POST /api/internal/ticket-alert.
+				"APP_BASE_URL": "https://app.replycleverly.xyz",
+				"RETRIEVAL_MODE": "pgvector",
+				"QDRANT_COLLECTION": "rc_knowledge_chunks",
+				"RERANK_MODE": "on",
+				"GROUNDING_MODE": "",
+				// Intent-engine fallback model (OpenAI), used only when DeepSeek does
+				// not answer. Empty = the code default (see
+				// lib/constants/escalation-detector.constants.ts). The key itself is
+				// a secret: `wrangler secret put OPENAI_API_KEY`.
+				"OPENAI_INTENT_MODEL": "",
+				// External API planner: "" / "json" = the JSON-prompt planner (default),
+				// "tools" = native Gemini function calling, "shadow" = run both and log
+				// the difference (planner_shadow) but act on the JSON one. Set from the
+				// EXTERNAL_API_PLANNER GitHub variable on deploy; see
+				// workers/rc-widget-websocket/docs/ai-tool-calling.md.
+				"EXTERNAL_API_PLANNER": "",
+				// How the answer model reports the details a customer volunteers:
+				// "" / "json" = two fields of its JSON answer (default); "tools" = it
+				// calls save_contact_details instead. Set from the CONTACT_CAPTURE
+				// GitHub variable on deploy; see utils/contact-tools.ts.
+				"CONTACT_CAPTURE": "",
+				// Lets the answer model search the knowledge base again with its own
+				// wording before it concedes: "" = off (default); "tools" = it may call
+				// search_knowledge. Set from the KNOWLEDGE_TOOL GitHub variable on
+				// deploy; see utils/knowledge-tool.ts.
+				"KNOWLEDGE_TOOL": "",
+				// GetGabs webhook source allowlist (comma-separated IPv4/IPv6 addresses).
+				// Required: the only authentication on the GetGabs webhook. Empty = every delivery is rejected.
+				// Set from the GETGABS_WEBHOOK_IPS GitHub variable on deploy.
+				"GETGABS_WEBHOOK_IPS": "",
+				// TEMPORARY — origin Instagram/Facebook/Threads webhooks are relayed
+				// to (routes/channel-webhook.ts). Empty = off. Set from the
+				// META_WEBHOOK_FORWARD_URL GitHub variable on the staging deploy only.
+				"META_WEBHOOK_FORWARD_URL": ""
+			},
+			"hyperdrive": [
+				{
+					"binding": "HYPERDRIVE",
+					"id": "114b0fe9c3e64080b168efc3204425c4"
+				},
+				{
+					"binding": "HYPERDRIVE_READ",
+					"id": "114b0fe9c3e64080b168efc3204425c4"
+				}
+			],
+			"r2_buckets": [
+				{
+					"binding": "ATTACHMENTS_BUCKET",
+					"bucket_name": "rc-uploads-qa",
+					"remote": true
+				},
+				{
+					"binding": "VOICE_RECORDINGS_BUCKET",
+					"bucket_name": "rc-voice-recordings-qa",
+					"remote": true
+				}
+			],
+			"ai": {
+				"binding": "AI"
+			},
+			"durable_objects": {
+				"bindings": [
+					{
+						"class_name": "ChatRoom",
+						"name": "CHAT_ROOM"
+					},
+					{
+						"class_name": "TeamPresence",
+						"name": "TEAM_PRESENCE"
+					},
+					{
+						"class_name": "TeamMetadataDO",
+						"name": "TEAM_METADATA"
+					},
+					{
+						"class_name": "AgentDispatcher",
+						"name": "AGENT_DISPATCHER"
+					}
+				]
+			},
+			"migrations": [
+				{
+					"new_sqlite_classes": [
+						"ChatRoom"
+					],
+					"tag": "v1"
+				},
+				{
+					"new_sqlite_classes": [
+						"TeamPresence"
+					],
+					"tag": "v2"
+				},
+				{
+					"new_sqlite_classes": [
+						"TeamMetadataDO"
+					],
+					"tag": "v3"
+				},
+				{
+					"new_sqlite_classes": [
+						"AgentDispatcher"
+					],
+					"tag": "v4"
+				}
+			],
+			"kv_namespaces": [
+				{
+					"binding": "EMBEDDING_CACHE",
+					"id": "013e91a4772545eba5831d3d99147e3a"
+				},
+				{
+					// PLACEHOLDER — replace with the id from
+					// `wrangler kv namespace create rc-widget-config-cache --env staging`
+					"binding": "WIDGET_CONFIG_CACHE",
+					"id": "0571e2fce90846a3b609734018598e78"
+				}
+			],
+			"queues": {
+				"producers": [
+					{
+						"binding": "WEBHOOK_QUEUE",
+						"queue": "rc-webhooks-qa"
+					}
+				]
+			},
+			// Custom domain for the Meta webhook URLs the dashboard shows
+			// (https://<host>/channels/<provider>/<teamId>). Cloudflare creates the
+			// DNS record; the replycleverly.xyz zone must be in this account. The
+			// workers.dev URL keeps working alongside it.
+			"routes": [
+				{
+					"pattern": "websocket.replycleverly.xyz",
+					"custom_domain": true
+				}
+			],
+			"preview_urls": false,
+			"workers_dev": true
+		},
+		"production": {
+			// Explicit name → deploys as "rc-widget-websocket-production".
+			"name": "rc-widget-websocket-production",
+			"vars": {
+				"SUPABASE_URL": "https://skijmiydxhaifudxorws.supabase.co",
+				"R2_PUBLIC_URL": "https://cdn.replycleverly.xyz",
+				"SUPPORT_EMAIL_FROM": "noreply@ping-me.io",
+				// Production dashboard origin for POST /api/internal/ticket-alert.
+				"APP_BASE_URL": "https://app.replycleverly.com",
+				"RETRIEVAL_MODE": "",
+				"QDRANT_COLLECTION": "rc_knowledge_chunks",
+				"RERANK_MODE": "on",
+				"GROUNDING_MODE": "",
+				// Intent-engine fallback model (OpenAI), used only when DeepSeek does
+				// not answer. Empty = the code default (see
+				// lib/constants/escalation-detector.constants.ts). The key itself is
+				// a secret: `wrangler secret put OPENAI_API_KEY`.
+				"OPENAI_INTENT_MODEL": "",
+				// External API planner: "" / "json" = the JSON-prompt planner (default),
+				// "tools" = native Gemini function calling, "shadow" = run both and log
+				// the difference (planner_shadow) but act on the JSON one. Set from the
+				// EXTERNAL_API_PLANNER GitHub variable on deploy; see
+				// workers/rc-widget-websocket/docs/ai-tool-calling.md.
+				"EXTERNAL_API_PLANNER": "",
+				// How the answer model reports the details a customer volunteers:
+				// "" / "json" = two fields of its JSON answer (default); "tools" = it
+				// calls save_contact_details instead. Set from the CONTACT_CAPTURE
+				// GitHub variable on deploy; see utils/contact-tools.ts.
+				"CONTACT_CAPTURE": "",
+				// Lets the answer model search the knowledge base again with its own
+				// wording before it concedes: "" = off (default); "tools" = it may call
+				// search_knowledge. Set from the KNOWLEDGE_TOOL GitHub variable on
+				// deploy; see utils/knowledge-tool.ts.
+				"KNOWLEDGE_TOOL": "",
+				// GetGabs webhook source allowlist (comma-separated IPv4/IPv6 addresses).
+				// Required: the only authentication on the GetGabs webhook. Empty = every delivery is rejected.
+				// Set from the GETGABS_WEBHOOK_IPS GitHub variable on deploy.
+				"GETGABS_WEBHOOK_IPS": "",
+				// TEMPORARY — origin Instagram/Facebook/Threads webhooks are relayed
+				// to (routes/channel-webhook.ts). Empty = off. Set from the
+				// META_WEBHOOK_FORWARD_URL GitHub variable on the staging deploy only.
+				"META_WEBHOOK_FORWARD_URL": ""
+			},
+			"hyperdrive": [
+				{
+					"binding": "HYPERDRIVE",
+					"id": "33261c172cac4c859950e3baab2bd2ef"
+				},
+				{
+					"binding": "HYPERDRIVE_READ",
+					"id": "9eb0c1de250d48538f0034fc53f431a3"
+				}
+			],
+			"r2_buckets": [
+				{
+					"binding": "ATTACHMENTS_BUCKET",
+					"bucket_name": "rc-widget-attachments",
+					"remote": true
+				},
+				{
+					"binding": "VOICE_RECORDINGS_BUCKET",
+					"bucket_name": "rc-voice-recordings",
+					"remote": true
+				}
+			],
+			"ai": {
+				"binding": "AI"
+			},
+			"durable_objects": {
+				"bindings": [
+					{
+						"class_name": "ChatRoom",
+						"name": "CHAT_ROOM"
+					},
+					{
+						"class_name": "TeamPresence",
+						"name": "TEAM_PRESENCE"
+					},
+					{
+						"class_name": "TeamMetadataDO",
+						"name": "TEAM_METADATA"
+					},
+					{
+						"class_name": "AgentDispatcher",
+						"name": "AGENT_DISPATCHER"
+					}
+				]
+			},
+			"migrations": [
+				{
+					"new_sqlite_classes": [
+						"ChatRoom"
+					],
+					"tag": "v1"
+				},
+				{
+					"new_sqlite_classes": [
+						"TeamPresence"
+					],
+					"tag": "v2"
+				},
+				{
+					"new_sqlite_classes": [
+						"TeamMetadataDO"
+					],
+					"tag": "v3"
+				},
+				{
+					"new_sqlite_classes": [
+						"AgentDispatcher"
+					],
+					"tag": "v4"
+				}
+			],
+			"kv_namespaces": [
+				{
+					"binding": "EMBEDDING_CACHE",
+					"id": "b98fc55e424948d19b2ab7774df5f989"
+				},
+				{
+					// PLACEHOLDER — replace with the id from
+					// `wrangler kv namespace create rc-widget-config-cache --env production`
+					"binding": "WIDGET_CONFIG_CACHE",
+					"id": "5d59987e4c2344bcbdb9c73e305df938"
+				}
+			],
+			"queues": {
+				"producers": [
+					{
+						"binding": "WEBHOOK_QUEUE",
+						"queue": "rc-webhooks-production"
+					}
+				]
+			},
+			// Custom domain for the Meta webhook URLs the dashboard shows
+			// (https://<host>/channels/<provider>/<teamId>). Cloudflare creates the
+			// DNS record; the replycleverly.com zone must be in this account. The
+			// workers.dev URL keeps working alongside it.
+			// "routes": [
+			// 	{
+			// 		"pattern": "websocket.replycleverly.com",
+			// 		"custom_domain": true
+			// 	}
+			// ],
+			"preview_urls": false,
+			"workers_dev": true
+		}
+	}
+}

@@ -1,0 +1,54 @@
+-- approval_status += 'SUSPENDED_BY_ADMIN' — take one knowledge item off the air.
+--
+-- WHY
+-- public.approval_status (knowledge_document_chunks.approval_status) had five
+-- labels: PROCESSING, WAITING, APPROVED, REJECTED, ERROR. All five describe the
+-- INGESTION lifecycle — where a row got to on its way in, and whether its own
+-- tenant wanted it. None of them says "we, the platform, took this down", and
+-- reusing one loses information that matters: REJECTED is the tenant's own
+-- review verdict, so overloading it makes an operator takedown indistinguishable
+-- from the business declining its own upload, and lets the next edit or re-run
+-- quietly flip the row back to APPROVED.
+--
+-- SUSPENDED_BY_ADMIN is that missing state, and the name is not new to this
+-- schema: status_values_enum already carries ACTIVE / SUSPENDED /
+-- SUSPENDED_BY_ORG / SUSPENDED_BY_ADMIN, and the admin app already writes
+-- SUSPENDED_BY_ADMIN there to suspend a whole business. Same word, same actor,
+-- one level down: that suspends a business, this suspends a single knowledge
+-- item.
+--
+-- WHAT IT COSTS TO ENFORCE: nothing. Every retrieval path already gates on
+-- `approval_status = 'APPROVED'` rather than on a list of bad states —
+-- lib/knowledge/retrieval.ts, keyword_search_knowledge_chunks,
+-- match_knowledge_chunks, the widget worker's Supabase queries and its Qdrant
+-- filter — so a row moved to SUSPENDED_BY_ADMIN drops out of keyword search,
+-- vector search and the prompt builder the moment it is written. No query needs
+-- to learn the new label to honour it.
+--
+-- TYPO CHECK (the "fix the typo if one exists" part of the request): the five
+-- existing labels were read back from the live database and all five are spelled
+-- correctly and match their three mirrors — lib/db/schema.ts approvalStatusEnum,
+-- cloud-run/knowledge-doc-handler/modules/constants.py ApprovalStatus, and the
+-- literals in the workers. There is no misspelled label to rename, so this
+-- migration adds and repairs nothing else. (Had there been one, renaming a live
+-- enum label is ALTER TYPE ... RENAME VALUE plus a matching change in all three
+-- mirrors in the same deploy — not something to fold in silently.)
+--
+-- POSTGRES NOTES
+--   * ADD VALUE IF NOT EXISTS is idempotent, so a re-run is a no-op.
+--   * The label is APPENDED (no BEFORE/AFTER). Nothing orders by this enum, and
+--     appending avoids renumbering existing labels.
+--   * Adding a label does not rewrite knowledge_document_chunks and takes no
+--     table lock — existing rows are untouched.
+--   * On PG 12+ ADD VALUE is allowed inside a transaction (the CLI wraps every
+--     migration in one), but the new label may NOT BE USED in that same
+--     transaction. That is why this file does only the ADD: no UPDATE moving
+--     rows to it, no CHECK or default mentioning it. Any backfill belongs in a
+--     later migration.
+--
+-- DEPLOY ORDERING: this lands BEFORE the dashboard/admin build that writes the
+-- new value — a write of an unknown enum label fails outright. Nothing reads it
+-- before then; no existing row is in the new state, so behaviour is unchanged
+-- until an operator suspends something.
+
+alter type public.approval_status add value if not exists 'SUSPENDED_BY_ADMIN';

@@ -1,0 +1,21 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "rc-airbnb-email-ingest",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-07-08",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1
+  },
+  /**
+   * Non-secret config. APP_INGEST_URL points at the ReplyCleverly inbound
+   * reviews endpoint. The INGEST_EMAIL_SECRET is a secret — set it with
+   * `npx wrangler secret put INGEST_EMAIL_SECRET` (same value as the
+   * INGEST_EMAIL_SECRET env var on the Next.js app), never in this file.
+   */
+  "vars": {
+    "APP_INGEST_URL": "https://app.replycleverly.com/api/v1/reviews",
+    "APP_FORWARDING_OTP_URL": "https://app.replycleverly.com/api/v1/ingest/forwarding-otp"
+  }
+}

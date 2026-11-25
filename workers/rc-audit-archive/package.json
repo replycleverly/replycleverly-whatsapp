@@ -1,0 +1,17 @@
+{
+	"name": "rc-audit-archive",
+	"version": "0.1.0",
+	"private": true,
+	"scripts": {
+		"deploy:staging": "wrangler deploy --env staging",
+		"deploy:production": "wrangler deploy --env production",
+		"dev": "wrangler dev",
+		"typecheck": "tsc --noEmit",
+		"cf-typegen": "wrangler types"
+	},
+	"devDependencies": {
+		"@cloudflare/workers-types": "^5.20260708.1",
+		"typescript": "^5.5.0",
+		"wrangler": "^4.0.0"
+	}
+}
