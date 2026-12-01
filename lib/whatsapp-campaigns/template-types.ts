@@ -65,8 +65,8 @@ export const TEMPLATE_TYPES: TemplateTypeInfo[] = [
     label: "Flows",
     summary: "A button that opens a WhatsApp form",
     explain:
-      "A message with a button that opens a form inside WhatsApp, for example sign-up, booking or survey. The form itself (a WhatsApp Flow) is created in Meta; this template only points to it.",
-    points: ["Needs a published Flow (its ID from Meta)", "The customer fills the form without leaving the chat"],
+      "A message with a button that opens a form inside WhatsApp, for example sign-up, booking or survey. Build the form in ReplyCleverly under Forms, publish it, then pick it here. The answers show up in the campaign report.",
+    points: ["Needs a published form (build it under Forms)", "The customer fills the form without leaving the chat", "Their answers appear in the campaign report"],
     categories: ["MARKETING", "UTILITY"],
     icon: "grid",
     accent: "indigo",

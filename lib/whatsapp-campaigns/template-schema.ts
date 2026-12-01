@@ -559,7 +559,7 @@ export function validateTemplateForm(form: WaTemplateForm): TemplateValidation {
     else if (form.payment.method === "payment_link" && !/^https:\/\/\S+\.\S+/i.test(v)) errors["payment.sample"] = "Enter an example link starting with https://";
   }
   if (type === "flows") {
-    if (!/^\d{5,25}$/.test((form.flow?.flowId ?? "").trim())) errors["flow.flowId"] = "Enter the Flow ID (digits only) from Meta's Flow builder.";
+    if (!/^\d{5,25}$/.test((form.flow?.flowId ?? "").trim())) errors["flow.flowId"] = "Choose one of your published forms, or enter a Flow ID (digits only).";
     const t = (form.flow?.buttonText ?? "").trim();
     if (!t) errors["flow.buttonText"] = "Enter the button label, e.g. Open form.";
     else if (t.length > L.buttonText) errors["flow.buttonText"] = `The button label can be at most ${L.buttonText} characters.`;
