@@ -617,6 +617,13 @@
 .biz-agent-type-opt { background: var(--bg-input); border: 2px solid var(--border); border-radius: 14px; padding: 18px 14px; text-align: center; cursor: pointer; transition: all 0.18s; font-family: 'Open Sans', sans-serif; }
 .biz-agent-type-opt:hover { border-color: var(--accent); background: var(--bg-hover); }
 .biz-agent-type-opt.active { border-color: var(--accent); background: var(--accent-softest); }
+/* WhatsApp Campaigns: selectable tiles in the same style as the AI Setup "Agent Type" tiles. */
+.wa-tile { background: var(--bg-input); border: 2px solid var(--border); border-radius: 14px; transition: all 0.18s; cursor: pointer; font-family: 'Open Sans', sans-serif; }
+.wa-tile:hover:not(:disabled) { border-color: var(--accent); background: var(--bg-hover); }
+.wa-tile.active { border-color: var(--accent); background: var(--accent-softest); }
+.wa-tile:disabled { cursor: not-allowed; opacity: 0.6; }
+/* WhatsApp Campaigns: panels with the same fill and corner radius as the AI Setup cards (width, style and colour of the border stay with Tailwind's border utilities). */
+.wa-card { background: var(--bg-elevated); border-radius: 14px; }
 .biz-tone-btn { display:inline-flex;align-items:center;gap:6px;padding:8px 14px;font-size:13.5px;font-weight:500;font-family:'Open Sans',sans-serif;color:var(--text-muted);background:var(--bg-input);border:1.5px solid var(--border);border-radius:100px;cursor:pointer;transition:all 0.16s;white-space:nowrap; }
 .biz-tone-btn:hover { color:var(--text-primary);border-color:var(--accent-border);background:var(--bg-hover); }
 .biz-tone-btn.active { color:var(--accent-fg);background:var(--accent);border-color:var(--accent);font-weight:700;box-shadow:0 2px 8px rgba(255,184,0,0.2); }

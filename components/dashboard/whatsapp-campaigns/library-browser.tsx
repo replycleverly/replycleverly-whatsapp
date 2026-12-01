@@ -37,28 +37,9 @@ import { isRtlText, suggestTemplateName, TEMPLATE_LANGUAGES } from "@/lib/whatsa
 import { cn } from "@/lib/utils";
 
 import { WaPageHeader } from "./page-header";
-import { BubbleButton, ButtonIcon, FormattedText, MsgBubble, OfferStrip, StockPic } from "./template-preview";
+import { BubbleButton, ButtonIcon, FormattedText, MsgBubble, OfferStrip } from "./template-preview";
 
 const ANY = "__any";
-
-/** Card art for the starters gallery (decoration only: the message itself stays plain text). */
-const STARTER_ART: Record<string, { emoji: string; tone: "blue" | "amber" | "rose" | "green" | "purple" | "teal" }> = {
-  seasonal_offer: { emoji: "🏷️", tone: "amber" },
-  new_arrivals: { emoji: "🆕", tone: "blue" },
-  win_back: { emoji: "💌", tone: "rose" },
-  flash_sale: { emoji: "⚡", tone: "amber" },
-  eid_greeting: { emoji: "🌙", tone: "purple" },
-  ramadan_special: { emoji: "🕌", tone: "teal" },
-  weekend_sale: { emoji: "🛍️", tone: "rose" },
-  loyalty_points: { emoji: "⭐", tone: "amber" },
-  birthday_treat: { emoji: "🎂", tone: "rose" },
-  back_in_stock: { emoji: "📦", tone: "blue" },
-  cart_reminder: { emoji: "🛒", tone: "green" },
-  event_invite: { emoji: "🎟️", tone: "purple" },
-  feedback_request: { emoji: "💬", tone: "teal" },
-  refer_a_friend: { emoji: "🤝", tone: "green" },
-  vip_early_access: { emoji: "👑", tone: "amber" },
-};
 
 export function LibraryBrowser({ connected, problem }: { connected: boolean; problem: string | null }) {
   const [tab, setTab] = useState<"marketing" | "meta">("marketing");
@@ -124,7 +105,7 @@ function Starters() {
         ))}
       </div>
       {shown.length === 0 ? (
-        <p className="rounded-2xl border border-dashed border-border bg-card px-6 py-10 text-center text-sm text-muted-foreground">No starters match.</p>
+        <p className="wa-card border border-dashed border-border px-6 py-10 text-center text-sm text-muted-foreground">No starters match.</p>
       ) : (
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           {shown.map((s) => {
@@ -134,28 +115,33 @@ function Starters() {
             const ltoText = s.lto ? (s.lto[lang] ?? s.lto.en) : null;
             const rtl = isRtlText(body);
             return (
-              <div key={s.id} className="flex flex-col rounded-2xl border border-border bg-card p-4">
-                <StockPic
-                  emoji={STARTER_ART[s.id]?.emoji ?? "💬"}
-                  tone={STARTER_ART[s.id]?.tone ?? "blue"}
-                  className="mb-3 h-20 rounded-xl"
-                  emojiClassName="text-[38px]"
-                />
+              <div key={s.id} className="flex flex-col wa-card border border-border p-4">
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <h2 className="font-display text-base font-bold leading-tight">{s.title}</h2>
                     <p className="mt-0.5 text-[13px] text-muted-foreground">{s.description}</p>
                   </div>
                   {s.lto ? <span className="shrink-0 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10.5px] font-bold tracking-wide text-amber-700 dark:text-amber-300">OFFER</span> : null}
+                  {s.carousel ? <span className="shrink-0 rounded-full bg-sky-500/15 px-2 py-0.5 text-[10.5px] font-bold tracking-wide text-sky-700 dark:text-sky-300">CAROUSEL</span> : null}
                 </div>
                 <div className="wa-wallpaper mt-3 flex-1 rounded-xl p-3">
                   <MsgBubble rtl={rtl} footer={s.lto ? <BubbleButton icon={<Copy className="size-3.5" aria-hidden />} label="Copy code" /> : undefined}>
                     {ltoText ? <OfferStrip text={ltoText} hasExpiration /> : null}
                     <div className="px-2.5 pb-1 pt-2">
                       <FormattedText text={body} values={s.samples} />
-                      {!s.lto ? <p className="mt-1.5 text-[11px] text-[#667781]">{STARTER_FOOTER[lang]}</p> : null}
+                      {!s.lto && !s.carousel ? <p className="mt-1.5 text-[11px] text-[#667781]">{STARTER_FOOTER[lang]}</p> : null}
                     </div>
                   </MsgBubble>
+                  {s.carousel ? (
+                    <div className="mt-2 flex gap-2 overflow-x-auto pb-1">
+                      {s.carousel.cards.map((c, i) => (
+                        <div key={i} className="w-[104px] shrink-0 overflow-hidden rounded-xl bg-white text-[12px] shadow-sm dark:bg-[#202c33]">
+                          <div className="flex h-[64px] items-center justify-center bg-muted text-[11px] text-muted-foreground">{s.carousel?.media === "video" ? "Video" : "Picture"} {i + 1}</div>
+                          <div className="border-t border-border px-2 py-1.5 text-center font-medium text-[#027eb5]">{c.button[lang] ?? c.button.en}</div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : null}
                 </div>
                 <div className="mt-3 flex items-center gap-2">
                   <Select value={lang} onValueChange={(v) => setLangs((p) => ({ ...p, [s.id]: v }))}>
@@ -264,16 +250,16 @@ function MetaLibrary({ connected, problem }: { connected: boolean; problem: stri
           </div>
           {error ? <Alert variant="destructive" className="mb-4"><AlertDescription>{error}</AlertDescription></Alert> : null}
           {results === null || pending ? (
-            <p className="rounded-2xl border border-dashed border-border bg-card px-6 py-10 text-center text-sm text-muted-foreground">Loading Meta&apos;s templates…</p>
+            <p className="wa-card border border-dashed border-border px-6 py-10 text-center text-sm text-muted-foreground">Loading Meta&apos;s templates…</p>
           ) : results.length === 0 && !error ? (
-            <p className="rounded-2xl border border-dashed border-border bg-card px-6 py-10 text-center text-sm text-muted-foreground">No library templates match.</p>
+            <p className="wa-card border border-dashed border-border px-6 py-10 text-center text-sm text-muted-foreground">No library templates match.</p>
           ) : (
             <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
               {results.map((t) => {
                 const needs = libraryNeeds(t);
                 const rtl = isRtlText(t.body);
                 return (
-                  <div key={`${t.name}-${t.language}`} className="flex flex-col rounded-2xl border border-border bg-card p-4">
+                  <div key={`${t.name}-${t.language}`} className="flex flex-col wa-card border border-border p-4">
                     <div className="flex items-start justify-between gap-2">
                       <div>
                         <h2 className="font-display text-base font-bold leading-tight">{humanizeEnum(t.usecase || t.name)}</h2>

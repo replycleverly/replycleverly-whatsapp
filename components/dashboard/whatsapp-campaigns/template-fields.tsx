@@ -35,16 +35,14 @@ export function Section({
   id?: string;
 }) {
   return (
-    <section id={id} className="rounded-2xl border border-[var(--border)] bg-[var(--bg-elevated)] p-5 shadow-[0_1px_0_rgba(0,0,0,0.02)]">
+    <section id={id} className="wa-card border border-[var(--border)] p-5 shadow-[0_1px_0_rgba(0,0,0,0.02)]">
       <div className="mb-4 flex items-start gap-3">
         {num ? (
-          <span className="flex size-7 shrink-0 items-center justify-center rounded-full border-[1.5px] border-[var(--accent-border)] bg-[var(--accent-soft)] text-[12.5px] font-bold text-[var(--accent)]">
-            {num}
-          </span>
+          <span className="biz-card-num">{num}</span>
         ) : null}
         <div className="min-w-0 flex-1">
-          <h3 className="font-display text-[15.5px] font-bold leading-tight">{title}</h3>
-          {hint ? <p className="mt-0.5 text-[13px] leading-snug text-muted-foreground">{hint}</p> : null}
+          <h3 className="biz-card-title">{title}</h3>
+          {hint ? <p className="biz-card-sub">{hint}</p> : null}
         </div>
         {right}
       </div>

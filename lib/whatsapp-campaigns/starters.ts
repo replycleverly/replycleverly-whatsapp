@@ -40,6 +40,11 @@ export type Starter = {
   /** A limited-time offer starter: the headline per language and the example offer code. */
   lto?: Partial<Copy> & { en: string };
   code?: string;
+  /**
+   * A carousel starter: swipeable picture cards under the message. The starter fills in the message and
+   * each card's button; the pictures themselves are uploaded in the template builder (Meta needs a sample).
+   */
+  carousel?: { /** Card media; every card is the same kind. Default "image". */ media?: "image" | "video"; cards: { button: Partial<Copy> & { en: string }; url: string }[] };
 };
 
 export const STARTER_TAGS = [
@@ -51,6 +56,7 @@ export const STARTER_TAGS = [
   { id: "reminders", label: "Reminders" },
   { id: "events", label: "Events" },
   { id: "feedback", label: "Feedback" },
+  { id: "carousel", label: "Carousel" },
 ] as const;
 
 export const STARTERS: Starter[] = [
@@ -269,6 +275,149 @@ export const STARTERS: Starter[] = [
       fr: "Bonjour {{1}}, en tant que client VIP, vous bénéficiez d'un accès anticipé à nos soldes de {{2}} dès {{3}}. Achetez avant tout le monde.",
     },
   },
+  {
+    id: "new_arrivals_carousel",
+    title: "New arrivals (carousel)",
+    tags: ["launches", "carousel"],
+    description: "Show your newest products as swipeable picture cards, each with a Shop now button.",
+    samples: ["Sara", "our store"],
+    body: {
+      en: "Hi {{1}}, our newest pieces have just arrived at {{2}}. Swipe to take a look!",
+      ar: "مرحباً {{1}}، وصلت أحدث منتجاتنا إلى {{2}}. مرر لتتعرف عليها!",
+      es: "Hola {{1}}, nuestras novedades acaban de llegar a {{2}}. ¡Desliza para verlas!",
+      fr: "Bonjour {{1}}, nos nouveautés viennent d'arriver chez {{2}}. Faites défiler pour les découvrir !",
+    },
+    carousel: {
+      cards: [1, 2, 3].map(() => ({ button: { en: "Shop now", ar: "تسوّق الآن", es: "Comprar ahora", fr: "Acheter" }, url: "https://yourshop.com/new" })),
+    },
+  },
+  {
+    id: "best_sellers_carousel",
+    title: "Best sellers (carousel)",
+    tags: ["offers", "carousel"],
+    description: "Feature your most popular products as picture cards people can swipe through.",
+    samples: ["Sara"],
+    body: {
+      en: "Hi {{1}}, here are our best sellers this month. Swipe to find your favourite!",
+      ar: "مرحباً {{1}}، إليك أكثر منتجاتنا مبيعاً هذا الشهر. مرر لتجد المنتج المفضل لديك!",
+      es: "Hola {{1}}, estos son nuestros más vendidos de este mes. ¡Desliza y encuentra tu favorito!",
+      fr: "Bonjour {{1}}, voici nos meilleures ventes du mois. Faites défiler pour trouver votre préféré !",
+    },
+    carousel: {
+      cards: [1, 2, 3].map(() => ({ button: { en: "View", ar: "عرض", es: "Ver", fr: "Voir" }, url: "https://yourshop.com/best-sellers" })),
+    },
+  },
+  {
+    id: "product_launch_carousel",
+    title: "Product launch (carousel)",
+    tags: ["launches", "carousel"],
+    description: "Introduce a new product or collection with swipeable video cards and a Learn more button.",
+    samples: ["Sara", "collection"],
+    body: {
+      en: "Hi {{1}}, meet our new {{2}}! Swipe through the videos to see it in action.",
+      ar: "مرحباً {{1}}، تعرّف على {{2}} الجديدة! مرر بين مقاطع الفيديو لتراها عن قرب.",
+      es: "Hola {{1}}, ¡conoce nuestra nueva {{2}}! Desliza por los videos para verla en acción.",
+      fr: "Bonjour {{1}}, découvrez notre nouvelle {{2}} ! Faites défiler les vidéos pour la voir en action.",
+    },
+    carousel: {
+      media: "video",
+      cards: [1, 2, 3].map(() => ({ button: { en: "Learn more", ar: "اعرف المزيد", es: "Más información", fr: "En savoir plus" }, url: "https://yourshop.com/launch" })),
+    },
+  },
+  {
+    id: "back_in_stock_carousel",
+    title: "Back in stock (carousel)",
+    tags: ["launches", "carousel"],
+    description: "Tell customers the products they wanted are available again, as picture cards with an Order now button.",
+    samples: ["Sara"],
+    body: {
+      en: "Hi {{1}}, good news: the items you were waiting for are back in stock. Swipe to grab yours before they sell out!",
+      ar: "مرحباً {{1}}، خبر سار: المنتجات التي كنت تنتظرها عادت إلى المخزون. مرر لتحصل على منتجك قبل نفاد الكمية!",
+      es: "Hola {{1}}, buenas noticias: los productos que esperabas vuelven a estar disponibles. ¡Desliza y consigue el tuyo antes de que se agoten!",
+      fr: "Bonjour {{1}}, bonne nouvelle : les articles que vous attendiez sont de nouveau en stock. Faites défiler pour prendre le vôtre avant qu'ils ne partent !",
+    },
+    carousel: {
+      cards: [1, 2, 3].map(() => ({ button: { en: "Order now", ar: "اطلب الآن", es: "Pedir ahora", fr: "Commander" }, url: "https://yourshop.com/back-in-stock" })),
+    },
+  },
+  {
+    id: "thank_you",
+    title: "Thank you for your purchase",
+    tags: ["loyalty", "feedback"],
+    description: "A warm thank-you after a purchase that invites feedback.",
+    samples: ["Sara", "our store"],
+    body: {
+      en: "Hi {{1}}, thank you for shopping at {{2}}! We hope you love your purchase. Tell us if there is anything we can do better.",
+      ar: "مرحباً {{1}}، شكراً لتسوقك من {{2}}! نأمل أن ينال مشترياتك إعجابك. أخبرنا إن كان بإمكاننا تحسين أي شيء.",
+      es: "Hola {{1}}, ¡gracias por comprar en {{2}}! Esperamos que disfrutes tu compra. Cuéntanos si podemos mejorar algo.",
+      fr: "Bonjour {{1}}, merci d'avoir fait vos achats chez {{2}} ! Nous espérons que votre achat vous plaira. Dites-nous si nous pouvons nous améliorer.",
+    },
+  },
+  {
+    id: "national_day",
+    title: "National Day offer",
+    tags: ["seasonal", "offers"],
+    description: "Celebrate a national day or public holiday with a thank-you offer.",
+    samples: ["Sara", "National Day", "15%", "our stores"],
+    body: {
+      en: "Hi {{1}}, happy {{2}}! Celebrate with {{3}} off at {{4}} this week. Thank you for being part of our community.",
+      ar: "مرحباً {{1}}، كل عام وأنتم بخير بمناسبة {{2}}! احتفل معنا بخصم {{3}} في {{4}} هذا الأسبوع. شكراً لكونك جزءاً من مجتمعنا.",
+      es: "Hola {{1}}, ¡feliz {{2}}! Celebra con {{3}} de descuento en {{4}} esta semana. Gracias por ser parte de nuestra comunidad.",
+      fr: "Bonjour {{1}}, joyeux {{2}} ! Profitez de {{3}} de réduction chez {{4}} cette semaine. Merci de faire partie de notre communauté.",
+    },
+  },
+  {
+    id: "free_delivery",
+    title: "Free delivery offer",
+    tags: ["offers"],
+    description: "Encourage orders with free delivery above a set amount.",
+    samples: ["Sara", "200", "Sunday"],
+    body: {
+      en: "Hi {{1}}, enjoy free delivery on all orders over {{2}} until {{3}}. Order today and we'll bring it to your door.",
+      ar: "مرحباً {{1}}، استمتع بالتوصيل المجاني لجميع الطلبات التي تزيد عن {{2}} حتى {{3}}. اطلب اليوم وسنوصله إلى باب منزلك.",
+      es: "Hola {{1}}, disfruta de envío gratis en pedidos superiores a {{2}} hasta el {{3}}. Pide hoy y te lo llevamos a la puerta de tu casa.",
+      fr: "Bonjour {{1}}, profitez de la livraison gratuite pour toute commande de plus de {{2}} jusqu'au {{3}}. Commandez aujourd'hui, nous vous livrons à domicile.",
+    },
+  },
+  {
+    id: "next_visit_reminder",
+    title: "Time for your next visit",
+    tags: ["reminders", "winback"],
+    description: "Nudge customers to book again after a while.",
+    samples: ["Sara", "our team"],
+    body: {
+      en: "Hi {{1}}, it's been a while since your last visit. Book your next appointment with {{2}} and we'll take care of the rest.",
+      ar: "مرحباً {{1}}، مضى وقت منذ زيارتك الأخيرة. احجز موعدك القادم مع {{2}} وسنتولى الباقي.",
+      es: "Hola {{1}}, ha pasado un tiempo desde tu última visita. Reserva tu próxima cita con {{2}} y nosotros nos encargamos del resto.",
+      fr: "Bonjour {{1}}, cela fait un moment depuis votre dernière visite. Réservez votre prochain rendez-vous avec {{2}} et nous nous occupons du reste.",
+    },
+  },
+  {
+    id: "bookings_open",
+    title: "Bookings now open",
+    tags: ["launches", "events"],
+    description: "Announce that bookings for a season, class or event are open.",
+    samples: ["Sara", "Ramadan", "1 March"],
+    body: {
+      en: "Hi {{1}}, bookings for {{2}} are now open! Reserve your spot before {{3}} to avoid disappointment.",
+      ar: "مرحباً {{1}}، فتح باب الحجز لـ {{2}}! احجز مكانك قبل {{3}} حتى لا تفوتك الفرصة.",
+      es: "Hola {{1}}, ¡ya están abiertas las reservas para {{2}}! Reserva tu lugar antes del {{3}} para no quedarte sin él.",
+      fr: "Bonjour {{1}}, les réservations pour {{2}} sont ouvertes ! Réservez votre place avant le {{3}} pour ne pas être déçu.",
+    },
+  },
+  {
+    id: "membership_renewal",
+    title: "Membership renewal",
+    tags: ["reminders", "loyalty"],
+    description: "Remind members to renew, with a small discount.",
+    samples: ["Sara", "15 December", "10%"],
+    body: {
+      en: "Hi {{1}}, your membership ends on {{2}}. Renew before then and enjoy {{3}} off your next term.",
+      ar: "مرحباً {{1}}، تنتهي عضويتك في {{2}}. جدد قبل ذلك واستمتع بخصم {{3}} على الفترة القادمة.",
+      es: "Hola {{1}}, tu membresía termina el {{2}}. Renueva antes y disfruta de {{3}} de descuento en tu próximo periodo.",
+      fr: "Bonjour {{1}}, votre abonnement se termine le {{2}}. Renouvelez avant cette date et profitez de {{3}} de réduction sur votre prochaine période.",
+    },
+  },
 ];
 
 /** "Reply STOP to unsubscribe" in each starter language (the word STOP is always understood). */
@@ -314,6 +463,26 @@ export function starterForm(id: string, lang: string): WaTemplateForm | null {
     footer: STARTER_FOOTER[lang],
     buttons: [],
   };
+  if (starter.carousel) {
+    // Carousel templates are body + cards (no footer). The pictures or videos are added in the builder.
+    const media: "image" | "video" = starter.carousel.media ?? "image";
+    return {
+      ...base,
+      type: "carousel",
+      footer: "",
+      carousel: {
+        cards: starter.carousel.cards.map((c) => ({
+          headerType: media,
+          mediaHandle: "",
+          mediaFileName: "",
+          mediaPreview: "",
+          body: "",
+          bodySamples: [],
+          buttons: [{ type: "url" as const, text: c.button[lang] ?? c.button.en, url: c.url }],
+        })),
+      },
+    };
+  }
   if (starter.lto) {
     // Offer templates have no footer; the end time is chosen per campaign.
     return {

@@ -38,7 +38,7 @@ type Props = {
   initial?: { id: string; name: string; config: DripConfig } | null;
 };
 
-function DelayInput({ hours, onChange }: { hours: number; onChange: (h: number) => void }) {
+export function DelayInput({ hours, onChange }: { hours: number; onChange: (h: number) => void }) {
   const unit = hours > 0 && hours % 24 === 0 ? "days" : "hours";
   const value = unit === "days" ? hours / 24 : hours;
   return (

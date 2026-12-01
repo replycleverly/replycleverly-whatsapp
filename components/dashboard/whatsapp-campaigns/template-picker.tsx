@@ -103,9 +103,9 @@ export function TemplatePicker({
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
       <div>
         <div className="mb-4 flex items-start gap-3">
-          <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-foreground text-[13px] font-bold text-background">1</span>
+          <span className="biz-card-num">1</span>
           <div>
-            <h2 className="font-display text-lg font-bold leading-tight">Choose a template type</h2>
+            <h2 className="biz-card-title">Choose a template type</h2>
             <p className="text-[13.5px] text-muted-foreground">Hover a type to watch how it looks on a customer&apos;s phone, then click to start.</p>
           </div>
         </div>
@@ -120,17 +120,13 @@ export function TemplatePicker({
                 onMouseEnter={() => setActive(t.id)}
                 onFocus={() => setActive(t.id)}
                 onClick={() => onPick(t.id)}
-                className={cn(
-                  "group relative flex min-h-[148px] flex-col items-center rounded-2xl border bg-[var(--bg-elevated)] px-3 pb-3 pt-4 text-center transition-all duration-200",
-                  "hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-none focus-visible:ring-2",
-                  active === t.id ? cn("border-transparent shadow-md ring-2", a.ring) : "border-[var(--border)]",
-                )}
+                className={cn("wa-tile group relative flex min-h-[148px] flex-col items-center px-3 pb-3 pt-4 text-center focus-visible:outline-none focus-visible:ring-2", a.ring, active === t.id && "active")}
               >
                 <span className={cn("mb-2.5 flex size-11 items-center justify-center rounded-xl transition-transform group-hover:scale-110", a.tile)}>
                   <TypeIcon icon={t.icon} className="size-5" />
                 </span>
-                <span className="text-[14px] font-semibold leading-tight">{t.label}</span>
-                <span className="mt-1 text-[12px] leading-snug text-muted-foreground">{t.summary}</span>
+                <span className="mb-[5px] font-display text-[13.5px] font-bold leading-tight text-[var(--text-primary)]">{t.label}</span>
+                <span className="text-[13px] leading-[1.5] text-[var(--text-muted)]">{t.summary}</span>
               </button>
             );
           })}
@@ -169,7 +165,7 @@ export function TemplatePicker({
 
       {/* Animated preview */}
       <aside className="lg:sticky lg:top-2 lg:self-start">
-        <div className="rounded-2xl border border-[var(--border)] bg-[var(--bg-elevated)] p-4">
+        <div className="wa-card border border-[var(--border)] p-4">
           <div className="mb-3 flex items-center justify-between">
             <span className={cn("inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[12.5px] font-semibold", accent.chip)}>
               <TypeIcon icon={info.icon} className="size-3.5" /> {info.label}

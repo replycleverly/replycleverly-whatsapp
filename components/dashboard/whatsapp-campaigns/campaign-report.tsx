@@ -50,7 +50,7 @@ const RECIPIENT_STATUS: Record<string, [string, string]> = {
 
 function Kpi({ label, value, sub, tone }: { label: string; value: string; sub?: string; tone?: string }) {
   return (
-    <div className="rounded-2xl border border-border bg-card p-4">
+    <div className="wa-card border border-border p-4">
       <div className="text-[12.5px] font-medium text-muted-foreground">{label}</div>
       <div className={cn("mt-1 font-display text-3xl font-extrabold", tone)}>{value}</div>
       {sub ? <div className="mt-0.5 text-[12.5px] text-muted-foreground">{sub}</div> : null}
@@ -242,7 +242,7 @@ export function CampaignReport({ data }: { data: CampaignReportData }) {
       </div>
 
       <div className="mt-5 grid gap-4 lg:grid-cols-2">
-        <section className="rounded-2xl border border-border bg-card p-5">
+        <section className="wa-card border border-border p-5">
           <h2 className="mb-4 font-display text-base font-bold">Delivery funnel</h2>
           <div className="space-y-4">
             <Bar label="Sent to WhatsApp" count={counts.sent} of={counts.total - counts.skipped} color="bg-blue-500" />
@@ -256,7 +256,7 @@ export function CampaignReport({ data }: { data: CampaignReportData }) {
           </p>
         </section>
 
-        <section className="rounded-2xl border border-border bg-card p-5">
+        <section className="wa-card border border-border p-5">
           <h2 className="mb-4 font-display text-base font-bold">Not delivered, and why</h2>
           {data.failures.length === 0 ? (
             <p className="text-sm text-muted-foreground">Nothing failed or was skipped.</p>
@@ -281,7 +281,7 @@ export function CampaignReport({ data }: { data: CampaignReportData }) {
       </div>
 
       {data.flow ? (
-        <section className="mt-5 rounded-2xl border border-border bg-card" id="form-answers">
+        <section className="mt-5 wa-card border border-border" id="form-answers">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border p-4">
             <div>
               <h2 className="font-display text-base font-bold">
@@ -330,7 +330,7 @@ export function CampaignReport({ data }: { data: CampaignReportData }) {
         </section>
       ) : null}
 
-      <section className="mt-5 rounded-2xl border border-border bg-card">
+      <section className="mt-5 wa-card border border-border">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border p-4">
           <h2 className="font-display text-base font-bold">Recipients <span className="text-[13px] font-normal text-muted-foreground">({data.recipientTotal.toLocaleString()})</span></h2>
           <Select value={data.statusFilter} onValueChange={(v) => nav({ status: v })}>

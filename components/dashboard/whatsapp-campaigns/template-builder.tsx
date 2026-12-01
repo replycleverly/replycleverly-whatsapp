@@ -357,10 +357,7 @@ export function TemplateBuilder({ connections, businessName, linkBase, starter, 
                           type="button"
                           disabled={locked}
                           onClick={() => set({ category: c as WaCategory })}
-                          className={cn(
-                            "rounded-xl border p-3 text-left transition-colors disabled:opacity-60",
-                            on ? "border-[var(--accent)] bg-[var(--accent-soft)]" : "border-[var(--border)] hover:bg-[var(--bg-hover)]",
-                          )}
+                          className={cn("wa-tile p-3 text-left", on && "active")}
                         >
                           <span className="flex items-center justify-between">
                             <span className="text-[14px] font-semibold">{g.label}</span>
@@ -769,7 +766,7 @@ export function TemplateBuilder({ connections, businessName, linkBase, starter, 
 
         {/* ───────── Live preview ───────── */}
         <aside className="lg:sticky lg:top-2">
-          <div className="rounded-2xl border border-[var(--border)] bg-[var(--bg-elevated)] p-4">
+          <div className="wa-card border border-[var(--border)] p-4">
             <div className="mb-3 flex items-center justify-between">
               <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Live preview</span>
               <span className="text-[11px] text-muted-foreground">Updates as you type</span>

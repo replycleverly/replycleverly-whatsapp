@@ -1,6 +1,6 @@
 "use client";
 
-import { Cake, Eye, Layers, Pause, Pencil, Play, Plus, Trash2 } from "lucide-react";
+import { Cake, Eye, GitBranch, Layers, Pause, Pencil, Play, Plus, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
@@ -23,6 +23,7 @@ import type { AutomationListItem } from "@/lib/whatsapp-campaigns/automation-que
 import { describeDelay, type DripConfig, type ReminderConfig } from "@/lib/whatsapp-campaigns/automation-config";
 import { MAX_CUSTOM_REPLY, UNSUBSCRIBE_REPLIES } from "@/lib/whatsapp-campaigns/unsubscribe";
 import { pct } from "@/lib/whatsapp-campaigns/engine";
+import { countSends, type JourneyConfig } from "@/lib/whatsapp-campaigns/journey-config";
 import { cn } from "@/lib/utils";
 
 import { WaPageHeader } from "./page-header";
@@ -39,9 +40,24 @@ function describe(a: AutomationListItem): string {
     const when = c.daysBefore === 0 ? "on" : `${c.daysBefore} day(s) before`;
     return `${when} “${c.dateField}” · ${c.sendTime} ${c.timezone} · ${c.repeat === "yearly" ? "every year" : "once"}`;
   }
+  if (a.kind === "journey") {
+    const c = a.config as unknown as JourneyConfig;
+    const sends = countSends(c.steps ?? []);
+    return `When added to “${c.tag}” · ${sends} message${sends === 1 ? "" : "s"} · branches on what customers do`;
+  }
   const c = a.config as unknown as DripConfig;
   const steps = c.steps ?? [];
   return `When added to “${c.tag}” · ${steps.length} message${steps.length === 1 ? "" : "s"}${steps.length > 1 ? ` (${steps.slice(1).map((s) => describeDelay(s.delayHours)).join(", ")} apart)` : ""}`;
+}
+
+/** A section title with its own "new" button, so another one can be added once the list has items. */
+function SectionHeader({ icon, title, href, label, showAdd }: { icon: React.ReactNode; title: string; href: string; label: string; showAdd: boolean }) {
+  return (
+    <div className="mb-3 flex items-center justify-between gap-3">
+      <h2 className="flex items-center gap-2 font-display text-base font-bold">{icon} {title}</h2>
+      {showAdd ? <Link href={href} className="btn-secondary !px-3 !py-1.5 text-[13px]"><Plus className="size-3.5" aria-hidden /> {label}</Link> : null}
+    </div>
+  );
 }
 
 export function AutomationsView({
@@ -67,12 +83,13 @@ export function AutomationsView({
 
   const reminders = items.filter((i) => i.kind === "reminder");
   const drips = items.filter((i) => i.kind === "drip");
+  const journeys = items.filter((i) => i.kind === "journey");
 
   const Card = ({ a }: { a: AutomationListItem }) => {
     const [label, cls] = STATUS[a.status];
-    const wizard = a.kind === "reminder" ? "reminder-wizard" : "drip-wizard";
+    const wizard = a.kind === "reminder" ? "reminder-wizard" : a.kind === "journey" ? "journey-wizard" : "drip-wizard";
     return (
-      <div className="rounded-2xl border border-border bg-card p-4">
+      <div className="wa-card border border-border p-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
             <div className="flex items-center gap-2">
@@ -88,7 +105,9 @@ export function AutomationsView({
               <button type="button" className="btn-accent" disabled={pending} onClick={() => run(() => setAutomationStatusAction(a.id, "active"), "Switched on.")}><Play className="size-3.5" aria-hidden /> Switch on</button>
             )}
             <Link href={`/dashboard/marketing/whatsapp/${wizard}?id=${a.id}`} className="btn-secondary"><Pencil className="size-3.5" aria-hidden /> Edit</Link>
-            {a.lastCampaignId ? <Link href={`/dashboard/marketing/whatsapp/campaigns/${a.lastCampaignId}`} className="btn-secondary"><Eye className="size-3.5" aria-hidden /> Report</Link> : null}
+            {a.kind === "journey" ? (
+              <Link href={`/dashboard/marketing/whatsapp/journeys/${a.id}`} className="btn-secondary"><Eye className="size-3.5" aria-hidden /> Report</Link>
+            ) : a.lastCampaignId ? <Link href={`/dashboard/marketing/whatsapp/campaigns/${a.lastCampaignId}`} className="btn-secondary"><Eye className="size-3.5" aria-hidden /> Report</Link> : null}
             <button type="button" className="btn-secondary" disabled={pending} onClick={() => setToDelete(a)}><Trash2 className="size-3.5" aria-hidden /> Delete</button>
           </div>
         </div>
@@ -97,7 +116,7 @@ export function AutomationsView({
           <span><b>{a.stats.delivered.toLocaleString()}</b> delivered ({pct(a.stats.delivered, a.stats.sent)}%)</span>
           <span><b>{a.stats.read.toLocaleString()}</b> read ({pct(a.stats.read, a.stats.sent)}%)</span>
           {a.stats.failed > 0 ? <span className="text-red-600"><b>{a.stats.failed}</b> failed</span> : null}
-          {a.kind === "drip" ? <span className="text-muted-foreground">{a.people.active} in progress · {a.people.completed} finished · {a.people.exited} stopped early</span> : null}
+          {a.kind === "drip" || a.kind === "journey" ? <span className="text-muted-foreground">{a.people.active} in progress · {a.people.completed} finished · {a.people.exited} stopped early</span> : null}
         </div>
       </div>
     );
@@ -107,16 +126,17 @@ export function AutomationsView({
     <>
       <WaPageHeader
         title="Automations"
-        description="Messages that send themselves: reminders on a customer's date, drip sequences after they join a list, and the confirmation when someone unsubscribes."
+        description="Messages that send themselves: reminders on a customer's date, drip sequences and branching journeys after they join a list, and the confirmation when someone unsubscribes."
         actions={
           <>
             <Link href="/dashboard/marketing/whatsapp/reminder-wizard" className="btn-secondary"><Cake className="size-3.5" aria-hidden /> New reminder</Link>
-            <Link href="/dashboard/marketing/whatsapp/drip-wizard" className="btn-accent"><Plus className="size-3.5" aria-hidden /> New drip sequence</Link>
+            <Link href="/dashboard/marketing/whatsapp/drip-wizard" className="btn-secondary"><Layers className="size-3.5" aria-hidden /> New drip sequence</Link>
+            <Link href="/dashboard/marketing/whatsapp/journey-wizard" className="btn-accent"><Plus className="size-3.5" aria-hidden /> New journey</Link>
           </>
         }
       />
 
-      <section className="mb-6 rounded-2xl border border-border bg-card p-5">
+      <section className="mb-6 wa-card border border-border p-5">
         <h2 className="font-display text-base font-bold">Unsubscribe confirmation</h2>
         <p className="mt-1 max-w-2xl text-[13.5px] text-muted-foreground">Customers who received a campaign and reply STOP are removed from all campaigns automatically - that always happens. Your AI agent answers them like any other message. Turn this on only if you also want a short, standard confirmation sent automatically.</p>
         <label className="mt-3 flex items-center gap-2 text-[13.5px]">
@@ -133,19 +153,29 @@ export function AutomationsView({
       </section>
 
       <section className="mb-6">
-        <h2 className="mb-3 flex items-center gap-2 font-display text-base font-bold"><Cake className="size-4" aria-hidden /> Date reminders</h2>
+        <SectionHeader icon={<Cake className="size-4" aria-hidden />} title="Date reminders" href="/dashboard/marketing/whatsapp/reminder-wizard" label="New reminder" showAdd={reminders.length > 0} />
         {reminders.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-border bg-card px-6 py-6 text-center">
+          <div className="wa-card border border-dashed border-border px-6 py-6 text-center">
             <p className="text-sm text-muted-foreground">No reminders yet. Send birthday wishes, renewal notices or appointment reminders automatically from a date on each contact.</p>
             <Link href="/dashboard/marketing/whatsapp/reminder-wizard" className="btn-accent mt-4 inline-flex"><Cake className="size-3.5" aria-hidden /> Create a date reminder</Link>
           </div>
         ) : <div className="grid gap-3">{reminders.map((a) => <Card key={a.id} a={a} />)}</div>}
       </section>
 
+      <section className="mb-6">
+        <SectionHeader icon={<GitBranch className="size-4" aria-hidden />} title="Journeys" href="/dashboard/marketing/whatsapp/journey-wizard" label="New journey" showAdd={journeys.length > 0} />
+        {journeys.length === 0 ? (
+          <div className="wa-card border border-dashed border-border px-6 py-6 text-center">
+            <p className="text-sm text-muted-foreground">No journeys yet. Like a drip sequence, but it can take a different path depending on what the customer does: follow up only with people who didn&apos;t tap the button, tag the ones who replied, and more.</p>
+            <Link href="/dashboard/marketing/whatsapp/journey-wizard" className="btn-accent mt-4 inline-flex"><GitBranch className="size-3.5" aria-hidden /> Create a journey</Link>
+          </div>
+        ) : <div className="grid gap-3">{journeys.map((a) => <Card key={a.id} a={a} />)}</div>}
+      </section>
+
       <section>
-        <h2 className="mb-3 flex items-center gap-2 font-display text-base font-bold"><Layers className="size-4" aria-hidden /> Drip sequences</h2>
+        <SectionHeader icon={<Layers className="size-4" aria-hidden />} title="Drip sequences" href="/dashboard/marketing/whatsapp/drip-wizard" label="New drip sequence" showAdd={drips.length > 0} />
         {drips.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-border bg-card px-6 py-6 text-center">
+          <div className="wa-card border border-dashed border-border px-6 py-6 text-center">
             <p className="text-sm text-muted-foreground">No sequences yet. Send a welcome series to every new lead, with waits in between.</p>
             <Link href="/dashboard/marketing/whatsapp/drip-wizard" className="btn-accent mt-4 inline-flex"><Layers className="size-3.5" aria-hidden /> Create a drip sequence</Link>
           </div>

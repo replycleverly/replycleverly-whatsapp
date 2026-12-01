@@ -231,8 +231,18 @@ check("every marketing starter passes the wizard's own validation in every langu
       const form = starterForm(s.id, l.code);
       assert.ok(form, `${s.id}/${l.code}`);
       const v = validateTemplateForm(form!);
-      assert.deepEqual(v.errors, {}, `${s.id}/${l.code}`);
-      assert.deepEqual(v.warnings, [], `${s.id}/${l.code}: no edge-variable warnings`);
+      if (s.carousel) {
+        // A carousel starter is complete except for the pictures, which are uploaded in the builder.
+        const keys = Object.keys(v.errors).sort();
+        assert.deepEqual(keys, s.carousel.cards.map((_, i) => `cards.${i}.media`).sort(), `${s.id}/${l.code}: only the pictures are missing`);
+        assert.equal(form!.type, "carousel");
+        assert.equal(form!.footer, "", "carousel templates have no footer");
+        assert.ok(form!.carousel.cards.every((c) => c.buttons.length === 1 && c.buttons[0].type === "url" && c.buttons[0].text), `${s.id}/${l.code}: every card has a button`);
+        assert.equal(v.warnings.length, 1, "only the 'number of cards is fixed' note");
+      } else {
+        assert.deepEqual(v.errors, {}, `${s.id}/${l.code}`);
+        assert.deepEqual(v.warnings, [], `${s.id}/${l.code}: no edge-variable warnings`);
+      }
       assert.equal(form!.category, "MARKETING");
       assert.ok(TEMPLATE_LANGUAGES.some((t) => t.code === form!.language), l.code);
       // the same variables in every language, so the samples always fit

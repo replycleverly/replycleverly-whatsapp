@@ -374,7 +374,7 @@ export function CampaignWizard({ templates, businessName, initialTemplateId, pas
                   const on = t.id === templateId;
                   return (
                     <button key={t.id} type="button" onClick={() => { setTemplateId(t.id); setMapping(linkDefaults(t)); setMediaUrl(""); }}
-                      className={cn("rounded-xl border p-4 text-left transition-colors", on ? "border-[var(--accent)] bg-[var(--accent-soft)]" : "border-[var(--border)] hover:bg-[var(--bg-hover)]")}>
+                      className={cn("wa-tile p-4 text-left", on && "active")}>
                       <div className="flex items-center justify-between">
                         <span className="text-[14.5px] font-semibold">{t.name}</span>
                         {on ? <Check className="size-4 text-[var(--accent)]" aria-hidden /> : null}
@@ -416,7 +416,7 @@ export function CampaignWizard({ templates, businessName, initialTemplateId, pas
                     </Select>
                     <div className="grid gap-2 sm:grid-cols-2">
                       {RETARGET_SEGMENTS.map((x) => (
-                        <button key={x.value} type="button" onClick={() => setSegment(x.value)} className={cn("rounded-xl border p-3 text-left", segment === x.value ? "border-[var(--accent)] bg-[var(--accent-soft)]" : "border-[var(--border)] hover:bg-[var(--bg-hover)]")}>
+                        <button key={x.value} type="button" onClick={() => setSegment(x.value)} className={cn("wa-tile p-3 text-left", segment === x.value && "active")}>
                           <div className="text-[13.5px] font-semibold">{x.label}</div>
                           <div className="text-[12.5px] text-muted-foreground">{x.hint}</div>
                         </button>

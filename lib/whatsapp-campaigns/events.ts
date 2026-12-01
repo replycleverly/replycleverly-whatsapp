@@ -256,6 +256,19 @@ async function handleInbound(phoneNumberId: string, m: InboundMessage): Promise<
          and wa_opt_in_status <> 'opted_out'
       returning id
     `)) as unknown as unknown[];
+    // Anyone waiting in a drip or journey leaves it on the next tick instead of when their wait ends.
+    if (changed.length > 0) {
+      try {
+        const ids = (changed as unknown as { id: string }[]).map((c) => c.id);
+        await db.execute(sql`
+          update wa_automation_enrollments set next_run_at = now(), updated_at = now()
+           where team_id = ${teamId} and status = 'active'
+             and contact_id in (select x::uuid from jsonb_array_elements_text(${JSON.stringify(ids)}::jsonb) as x)
+        `);
+      } catch (err) {
+        console.error("whatsapp_optout_wake_failed", { error: err instanceof Error ? err.message : String(err) });
+      }
+    }
     // Confirm ONLY when this delivery is what unsubscribed them: a redelivered webhook finds
     // them already opted out, changes nothing, and so sends nothing.
     if (changed.length > 0) {

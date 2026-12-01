@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 const BASE = "/dashboard/marketing/whatsapp";
 
 /** Full-height wizards paint their own sidebar and steps, so the menu steps aside for them. */
-const WIZARD_PREFIXES = [`${BASE}/campaign-wizard`, `${BASE}/reminder-wizard`, `${BASE}/drip-wizard`];
+const WIZARD_PREFIXES = [`${BASE}/campaign-wizard`, `${BASE}/reminder-wizard`, `${BASE}/drip-wizard`, `${BASE}/journey-wizard`];
 
 type Step = {
   href: string;
@@ -37,10 +37,10 @@ const STEPS: Step[] = [
   {
     href: `${BASE}/automations`,
     label: "Automations",
-    hint: "Reminders and drip series",
+    hint: "Reminders, drips and journeys",
     icon: Workflow,
     num: 4,
-    also: [`${BASE}/reminder-wizard`, `${BASE}/drip-wizard`],
+    also: [`${BASE}/reminder-wizard`, `${BASE}/drip-wizard`, `${BASE}/journey-wizard`, `${BASE}/journeys`],
   },
 ];
 
@@ -59,7 +59,9 @@ export function WaShell({ children }: { children: ReactNode }) {
   const current = STEPS.find((s) => isActive(s, pathname));
 
   return (
-    <div className="flex min-h-full flex-col gap-4">
+    // shrink-0: a page taller than the window must grow the scroll area, not overflow it (the last box was
+    // cut off at the bottom edge). pb-6 leaves breathing room under the last box.
+    <div className="flex min-h-full shrink-0 flex-col gap-4 pb-6">
       <nav aria-label="WhatsApp Campaigns" className="space-y-3">
         <ol className="grid grid-cols-2 gap-2.5 md:grid-cols-3 xl:grid-cols-5">
           {STEPS.map((s) => {
@@ -69,23 +71,18 @@ export function WaShell({ children }: { children: ReactNode }) {
                 <Link
                   href={s.href}
                   aria-current={active ? "page" : undefined}
-                  className={cn(
-                    "group flex h-full min-h-[60px] items-center gap-2.5 rounded-xl border px-3 py-2.5 shadow-sm transition-all",
-                    active
-                      ? "border-[var(--accent)] bg-[var(--accent-soft)] ring-1 ring-[var(--accent)]"
-                      : "border-foreground/20 bg-[var(--bg-elevated)] hover:border-[var(--accent)] hover:bg-[var(--bg-hover)]",
-                  )}
+                  className={cn("wa-tile group flex h-full min-h-[60px] items-center gap-2.5 px-3 py-2.5", active && "active")}
                 >
                   <span
                     className={cn(
-                      "flex size-8 shrink-0 items-center justify-center rounded-full border-[1.5px] text-[13px] font-bold",
-                      active ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-fg)]" : "border-foreground/25 text-foreground/70 group-hover:border-[var(--accent)]",
+                      "flex size-9 shrink-0 items-center justify-center rounded-[12px] border-[1.5px] text-[13px] font-bold",
+                      active ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-fg)]" : "border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent)]",
                     )}
                   >
                     {s.num ?? <s.icon className="size-4" aria-hidden />}
                   </span>
                   <span className="min-w-0 flex-1 leading-tight">
-                    <span className={cn("block text-[14px]", active ? "font-bold text-foreground" : "font-semibold text-foreground")}>{s.label}</span>
+                    <span className="block font-display text-[13.5px] font-bold text-[var(--text-primary)]">{s.label}</span>
                     <span className="mt-0.5 block truncate text-[11.5px] leading-snug text-muted-foreground">{s.hint}</span>
                   </span>
                 </Link>

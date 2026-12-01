@@ -3392,7 +3392,7 @@ export const waAutomations = pgTable(
     connectionId: uuid("connection_id").references(() => channelConnections.id, {
       onDelete: "set null",
     }),
-    kind: text("kind").$type<"reminder" | "drip">().notNull(),
+    kind: text("kind").$type<"reminder" | "drip" | "journey">().notNull(),
     name: text("name").notNull(),
     status: text("status")
       .$type<"draft" | "active" | "paused">()
@@ -3440,6 +3440,11 @@ export const waAutomationEnrollments = pgTable(
       .notNull()
       .default("active"),
     exitReason: text("exit_reason"),
+    /** Journeys: the step the customer is on, and what they are waiting for. */
+    nodeId: text("node_id"),
+    waitDeadline: timestamp("wait_deadline", { withTimezone: true }),
+    waitStartedAt: timestamp("wait_started_at", { withTimezone: true }),
+    waitEvent: text("wait_event"),
     enrolledAt: timestamp("enrolled_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -3451,6 +3456,32 @@ export const waAutomationEnrollments = pgTable(
       table.contactId,
       table.occurrence,
     ),
+  ],
+);
+
+/** Journeys: one row each time a customer passes a step (the report's funnel). */
+export const waJourneySteps = pgTable(
+  "wa_journey_steps",
+  {
+    id: uuid("id").$defaultFn(createUuidV7).primaryKey(),
+    teamId: uuid("team_id")
+      .notNull()
+      .references(() => teams.id, { onDelete: "cascade" }),
+    automationId: uuid("automation_id")
+      .notNull()
+      .references(() => waAutomations.id, { onDelete: "cascade" }),
+    enrollmentId: uuid("enrollment_id")
+      .notNull()
+      .references(() => waAutomationEnrollments.id, { onDelete: "cascade" }),
+    contactId: uuid("contact_id")
+      .notNull()
+      .references(() => contacts.id, { onDelete: "cascade" }),
+    nodeId: text("node_id").notNull(),
+    outcome: text("outcome").notNull(),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("uq_wa_journey_steps_once").on(table.enrollmentId, table.nodeId, table.outcome),
   ],
 );
 

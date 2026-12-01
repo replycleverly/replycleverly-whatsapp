@@ -7,7 +7,7 @@ import { waAutomations } from "@/lib/db/schema";
 
 export type AutomationListItem = {
   id: string;
-  kind: "reminder" | "drip";
+  kind: "reminder" | "drip" | "journey";
   name: string;
   status: "draft" | "active" | "paused";
   config: Record<string, unknown>;

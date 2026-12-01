@@ -22,7 +22,7 @@ npx tsx --tsconfig tsconfig.json scripts/whatsapp-campaigns-integration/harness.
 docker rm -f rc-wa-test
 ```
 
-Expected: `88 passed, 0 failed`. Re-run `reset.sh` before each run (the scenarios
+Expected: `95 passed, 0 failed`. Re-run `reset.sh` before each run (the scenarios
 create data). Last run: 2026-11-24 against Postgres 17.12.
 
 What this does NOT prove: that Meta accepts our template / message payloads (that

@@ -101,9 +101,9 @@ export function CampaignsList({ allItems }: { allItems: CampaignListRow[] }) {
       ) : null}
 
       {allItems.length > 0 && items.length === 0 ? (
-        <p className="rounded-2xl border border-dashed border-border bg-card px-6 py-10 text-center text-sm text-muted-foreground">No campaigns match your search.</p>
+        <p className="wa-card border border-dashed border-border px-6 py-10 text-center text-sm text-muted-foreground">No campaigns match your search.</p>
       ) : allItems.length === 0 ? (
-        <div className="flex flex-col items-center rounded-2xl border border-dashed border-border bg-card px-6 py-14 text-center">
+        <div className="flex flex-col items-center wa-card border border-dashed border-border px-6 py-14 text-center">
           <Megaphone className="mb-3 size-9 text-muted-foreground" aria-hidden />
           <h2 className="font-display text-lg font-bold">No campaigns yet</h2>
           <p className="mt-1 max-w-md text-sm text-muted-foreground">
@@ -114,7 +114,7 @@ export function CampaignsList({ allItems }: { allItems: CampaignListRow[] }) {
           </Link>
         </div>
       ) : (
-        <div className="overflow-hidden rounded-2xl border border-border bg-card">
+        <div className="overflow-hidden wa-card border border-border">
           <Table>
             <TableHeader>
               <TableRow>

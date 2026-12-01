@@ -4,6 +4,8 @@ import { sql } from "drizzle-orm";
 
 import { getDb } from "@/lib/db";
 
+import { wakeJourneyWaits } from "./journeys";
+
 /**
  * What a customer did with a campaign message, kept one row per action so the campaign report can show
  * it (the reply they wrote, the button they tapped, the link they opened, that they unsubscribed, the
@@ -26,6 +28,8 @@ export async function recordRecipientEvent(e: {
     values (${e.teamId}, ${e.campaignId}, ${e.recipientId}, ${e.kind}, ${detail}, ${e.sourceId ?? null})
     on conflict (recipient_id, kind, source_id) where source_id is not null do nothing
   `);
+  // A journey may be waiting for exactly this reaction from this customer: wake it up.
+  await wakeJourneyWaits({ teamId: e.teamId, recipientId: e.recipientId, kind: e.kind });
 }
 
 export type InboundOrder = {

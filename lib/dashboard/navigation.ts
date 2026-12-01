@@ -343,6 +343,8 @@ const dashboardPageTitles: Record<string, string> = {
   "/dashboard/marketing/whatsapp/automations": "Automations",
   "/dashboard/marketing/whatsapp/reminder-wizard": "Date reminder",
   "/dashboard/marketing/whatsapp/drip-wizard": "Drip sequence",
+  "/dashboard/marketing/whatsapp/journey-wizard": "Journey",
+  "/dashboard/marketing/whatsapp/journeys": "Journeys",
   "/dashboard/questionnaires": "Questionnaires",
   "/dashboard/reports": "Reports",
   "/dashboard/reports/conversations": "Conversation Reports",
@@ -408,6 +410,11 @@ export function getDashboardBreadcrumbs(
       segments[index - 1] === "campaigns" &&
       segments[index - 2] === "whatsapp" &&
       index === 4;
+    // And a journey's id (its report page).
+    const isWaJourneyId =
+      segments[index - 1] === "journeys" &&
+      segments[index - 2] === "whatsapp" &&
+      index === 4;
     const label =
       dashboardPageTitles[href] ??
       (segment === "dashboard"
@@ -416,7 +423,9 @@ export function getDashboardBreadcrumbs(
           ? "Questionnaire"
           : isWaCampaignId
             ? "Campaign report"
-            : segmentToReadableLabel(segment));
+            : isWaJourneyId
+              ? "Journey report"
+              : segmentToReadableLabel(segment));
     items.push({ href, label });
   }
 

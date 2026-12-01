@@ -84,7 +84,7 @@ export function FlowsList({ items }: { items: FlowListItem[] }) {
       />
 
       {items.length === 0 ? (
-        <div className="flex flex-col items-center rounded-2xl border border-dashed border-border bg-card px-6 py-14 text-center">
+        <div className="flex flex-col items-center wa-card border border-dashed border-border px-6 py-14 text-center">
           <ClipboardList className="mb-3 size-9 text-muted-foreground" aria-hidden />
           <h2 className="font-display text-lg font-bold">No forms yet</h2>
           <p className="mt-1 max-w-md text-sm text-muted-foreground">
@@ -96,7 +96,7 @@ export function FlowsList({ items }: { items: FlowListItem[] }) {
           </Link>
         </div>
       ) : (
-        <div className="overflow-hidden rounded-2xl border border-border bg-card">
+        <div className="overflow-hidden wa-card border border-border">
           <Table>
             <TableHeader>
               <TableRow>

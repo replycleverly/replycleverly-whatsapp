@@ -23,6 +23,7 @@ const WIZARD_ROUTES = [
   "/dashboard/marketing/whatsapp/campaign-wizard",
   "/dashboard/marketing/whatsapp/reminder-wizard",
   "/dashboard/marketing/whatsapp/drip-wizard",
+  "/dashboard/marketing/whatsapp/journey-wizard",
 ];
 import {
   AuthSessionProvider,

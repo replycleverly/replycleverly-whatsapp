@@ -274,7 +274,7 @@ export function FlowBuilder({ businessName, connections, initial, startForm }: P
         </div>
 
         <aside className="lg:sticky lg:top-2 lg:self-start">
-          <div className="rounded-2xl border border-[var(--border)] bg-[var(--bg-elevated)] p-4">
+          <div className="wa-card border border-[var(--border)] p-4">
             <div className="mb-3 flex items-center justify-between">
               <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Live preview</span>
               <span className="text-[11px] text-muted-foreground">Updates as you type</span>

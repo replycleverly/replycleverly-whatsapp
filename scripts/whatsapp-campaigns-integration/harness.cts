@@ -1096,6 +1096,197 @@ async function main() {
     assert.match((await autoActions.deleteAutomationAction(foreign.id)).error, /wasn't found/);
   });
 
+  /* ───────── journeys ───────── */
+  console.log("\njourneys: branches, wait for a reaction, tags, report");
+  const journeyActions = R("lib/whatsapp-campaigns/journey-actions.ts");
+  const journeyQueries = R("lib/whatsapp-campaigns/journey-queries.ts");
+  const JS = (id: string) => ({ id, type: "send", templateId: AT, mapping: nm });
+  const jcfg = (over: Record<string, unknown> = {}) => ({
+    tag: "JLeads", enrolExisting: false,
+    steps: [JS("a"), { id: "wf", type: "wait_for", hours: 72, condition: { kind: "button", label: "Yes please" }, yes: [JS("b"), { id: "t1", type: "tag", action: "add", tag: "interested" }], no: [{ id: "t2", type: "tag", action: "add", tag: "cold" }, JS("c")] }],
+    ...over,
+  });
+  const jEnrol = async (jid: string, cid: string) => one(sql`select status, node_id, exit_reason, wait_event, wait_deadline, next_run_at from wa_automation_enrollments where automation_id = ${jid} and contact_id = ${cid}`);
+  const jKeys = async (jid: string, cid: string) => (await stepRecipients(jid, cid)).map((x: any) => x.k);
+  const jHistory = async (jid: string, cid: string) => (await q(sql`select node_id n, outcome o from wa_journey_steps where automation_id = ${jid} and contact_id = ${cid} order by at, node_id`)).map((x: any) => `${x.n}/${x.o}`);
+  const contactTags = async (cid: string) => (await one(sql`select tags from contacts where id = ${cid}`)).tags as string[];
+  const dueNow = (jid: string) => q(sql`update wa_automation_enrollments set next_run_at = now() - interval '1 minute', wait_deadline = case when wait_deadline is null then null else now() - interval '1 minute' end where automation_id = ${jid} and status = 'active'`);
+  const tap = (from: string, text: string) => events.handleWhatsAppEvent({ type: "inbound", phoneNumberId: "111", message: { from, type: "button", button: { text, payload: text } } });
+  const say = (from: string, text: string) => events.handleWhatsAppEvent({ type: "inbound", phoneNumberId: "111", message: { from, type: "text", text: { body: text } } });
+  let JID = "";
+  let jTapper = "", jSilent = "", jReplier = "", jLeaver = "";
+
+  await check("journey: a bad journey is refused with a plain reason; a good one is saved", async () => {
+    const save = (config: any, extra: any = {}) => journeyActions.saveJourneyAction({ name: "x", config, activate: true, ...extra });
+    assert.match((await save(jcfg({ tag: "" }))).error, /list that starts/);
+    assert.match((await save(jcfg({ steps: [] }))).error, /at least one step/);
+    assert.match((await save(jcfg({ steps: [{ id: "a", type: "send", templateId: "", mapping: {} }] }))).error, /choose an approved template/);
+    assert.match((await save(jcfg({ steps: [{ id: "a", type: "send", templateId: AT, mapping: {} }] }))).error, /choose a value/i);
+    assert.match((await save(jcfg({ steps: [JS("a"), { id: "e", type: "end" }, JS("z")] }))).error, /nothing can come after/);
+    assert.match((await save(jcfg({ steps: [{ id: "a", type: "send", templateId: crypto.randomUUID(), mapping: nm }] }))).error, /wasn't found/);
+    assert.match((await save(jcfg(), { name: " " })).error, /name/);
+    assert.match((await save(jcfg(), { automationId: crypto.randomUUID() })).error, /wasn't found/);
+    const saved = await journeyActions.saveJourneyAction({ name: "Welcome journey", config: jcfg(), activate: true });
+    assert.equal(saved.success, true, JSON.stringify(saved));
+    JID = saved.automationId;
+    assert.equal((await one(sql`select kind, status from wa_automations where id = ${JID}`)).kind, "journey");
+  });
+
+  await check("journey: sends message 1, then waits for a button tap; a tap wakes it early and takes the 'yes' path", async () => {
+    jTapper = await mkc("J Tapper", "+97494000001", { tags: ["JLeads"] });
+    jSilent = await mkc("J Silent", "+97494000002", { tags: ["JLeads"] });
+    jReplier = await mkc("J Replier", "+97494000003", { tags: ["JLeads"] });
+    jLeaver = await mkc("J Leaver", "+97494000004", { tags: ["JLeads"] });
+    await mkc("J Not A Lead", "+97494000005", { tags: ["Other"] });
+    const r1 = await automations.runAutomations(NOW);
+    assert.equal(r1.journeysEnrolled, 4);
+    assert.equal(r1.journeysAdvanced, 4, "message 1 queued for each");
+    for (const c of [jTapper, jSilent, jReplier, jLeaver]) {
+      const e = await jEnrol(JID, c);
+      assert.equal(e.node_id, "wf");
+      assert.equal(e.wait_event, "button");
+      assert.ok(new Date(e.wait_deadline).getTime() > Date.now() + 71 * 3600_000, "waits up to 72 hours");
+      assert.deepEqual(await jKeys(JID, c), ["node-a"]);
+    }
+    graph = () => okSend();
+    await sender.processCampaigns({});
+    await say("97494000004", "STOP");   // a real STOP message: opts them out and wakes their journey
+    assert.equal((await one(sql`select wa_opt_in_status s from contacts where id = ${jLeaver}`)).s, "opted_out");
+    // The tapper taps the button; the replier only writes text (not what the journey waits for).
+    await tap("97494000001", "Yes please");
+    await say("97494000003", "what time?");
+    assert.ok(new Date((await jEnrol(JID, jTapper)).next_run_at).getTime() <= Date.now() + 2000, "the tap woke the journey");
+    assert.ok(new Date((await jEnrol(JID, jReplier)).next_run_at).getTime() > Date.now() + 71 * 3600_000, "a text reply does not wake a wait for a button");
+    calls.length = 0;
+    const r2 = await automations.runAutomations(NOW);
+    assert.equal(r2.journeysEnrolled, 0, "nobody is enrolled twice");
+    assert.deepEqual(await jKeys(JID, jTapper), ["node-a", "node-b"], "yes path: message B");
+    assert.ok((await contactTags(jTapper)).includes("interested"));
+    assert.equal((await jEnrol(JID, jTapper)).status, "completed");
+    assert.deepEqual(await jHistory(JID, jTapper), ["a/sent", "wf/reacted", "b/sent", "t1/tagged"]);
+    const left = await jEnrol(JID, jLeaver);
+    assert.deepEqual([left.status, left.exit_reason], ["exited", "opted out"]);
+    assert.equal((await jEnrol(JID, jSilent)).status, "active", "still waiting");
+  });
+
+  await check("journey: if time runs out the 'no' path runs; nothing is ever sent twice", async () => {
+    await dueNow(JID);
+    const r = await automations.runAutomations(NOW);
+    assert.equal(r.journeysExited, 0);
+    for (const c of [jSilent, jReplier]) {
+      assert.deepEqual(await jKeys(JID, c), ["node-a", "node-c"], "no path: message C");
+      assert.ok((await contactTags(c)).includes("cold"));
+      assert.equal((await jEnrol(JID, c)).status, "completed");
+      assert.deepEqual(await jHistory(JID, c).then((h) => h.filter((x) => x.startsWith("wf/"))), ["wf/timed_out"]);
+    }
+    assert.ok(!(await contactTags(jTapper)).includes("cold"));
+    const again = await automations.runAutomations(NOW);
+    assert.equal(again.journeysAdvanced, 0, "finished customers are left alone");
+    calls.length = 0;
+    await sender.processCampaigns({});
+    assert.equal(acceptedTo("97494000001"), 1, "tapper: only message B reached Meta now");
+    assert.equal(acceptedTo("97494000002"), 1, "silent: only message C");
+    assert.equal(acceptedTo("97494000004"), 0, "the customer who opted out gets nothing");
+  });
+
+  await check("journey: the report counts who went each way, and other businesses can't read it", async () => {
+    const rep = await journeyQueries.getJourneyReport(TEAM_A, JID);
+    assert.equal(rep.people.total, 4);
+    assert.equal(rep.people.completed, 3);
+    assert.equal(rep.people.exited, 1);
+    assert.deepEqual(rep.exitReasons, [{ reason: "opted out", count: 1 }]);
+    assert.equal(rep.steps.a.outcomes.sent, 4);
+    assert.equal(rep.steps.wf.outcomes.reacted, 1);
+    assert.equal(rep.steps.wf.outcomes.timed_out, 2);
+    assert.equal(rep.steps.b.outcomes.sent, 1);
+    assert.equal(rep.steps.c.outcomes.sent, 2);
+    assert.equal(rep.steps.t1.outcomes.tagged, 1);
+    assert.equal(rep.steps.t2.outcomes.tagged, 2);
+    assert.equal(rep.steps.a.entered, 4);
+    assert.ok(rep.messages.a?.campaignId && rep.messages.b?.campaignId && rep.messages.c?.campaignId, "each message step has its own campaign report");
+    assert.equal(rep.messages.a.sent, 4);
+    assert.equal(rep.recent.length, 4);
+    assert.equal(await journeyQueries.getJourneyReport(TEAM_B, JID), null);
+    assert.equal(await journeyQueries.getJourneyReport(TEAM_A, crypto.randomUUID()), null);
+    // the per-message campaigns also appear as ordinary automated campaigns, not in the manual campaign list
+    assert.ok(!(await reportMod.getWaCampaigns(TEAM_A)).some((c: any) => c.name.startsWith("Welcome journey")));
+  });
+
+  await check("journey: wait, then an if/else on whether they replied (yes ends it, no sends message B)", async () => {
+    const saved = await journeyActions.saveJourneyAction({
+      name: "Follow-up", activate: true,
+      config: { tag: "J2Leads", enrolExisting: false, steps: [JS("a2"), { id: "w", type: "wait", hours: 2 }, { id: "br", type: "branch", condition: { kind: "reply" }, yes: [{ id: "e", type: "end" }], no: [JS("b2")] }] },
+    });
+    assert.equal(saved.success, true, JSON.stringify(saved));
+    const J2 = saved.automationId;
+    const talker = await mkc("J2 Talker", "+97495000001", { tags: ["J2Leads"] });
+    const quiet = await mkc("J2 Quiet", "+97495000002", { tags: ["J2Leads"] });
+    await automations.runAutomations(NOW);
+    for (const c of [talker, quiet]) {
+      const e = await jEnrol(J2, c);
+      assert.equal(e.node_id, "w");
+      assert.equal(e.wait_event, null, "a plain wait is not woken by replies");
+      const hrs = (new Date(e.wait_deadline).getTime() - Date.now()) / 3600_000;
+      assert.ok(hrs > 1.9 && hrs < 2.1, `waits 2 hours, got ${hrs}`);
+    }
+    graph = () => okSend();
+    await sender.processCampaigns({});
+    await say("97495000001", "hello");
+    assert.equal((await automations.runAutomations(NOW)).journeysAdvanced, 0, "the 2 hours are not over");
+    await dueNow(J2);
+    await automations.runAutomations(NOW);
+    assert.deepEqual(await jKeys(J2, talker), ["node-a2"], "they replied: yes path ends, no message B");
+    assert.deepEqual(await jKeys(J2, quiet), ["node-a2", "node-b2"], "no reply: message B");
+    assert.deepEqual(await jHistory(J2, talker), ["a2/sent", "w/waited", "br/yes", "e/ended"]);
+    assert.deepEqual(await jHistory(J2, quiet), ["a2/sent", "w/waited", "br/no", "b2/sent"]);
+    assert.equal((await jEnrol(J2, talker)).status, "completed");
+  });
+
+  await check("journey and drip: a brand-new contact (no updated-at date, as when added in the app or by CSV) is enrolled", async () => {
+    const j = await journeyActions.saveJourneyAction({ name: "Fresh leads", config: { tag: "J4Leads", enrolExisting: false, steps: [JS("a4")] }, activate: true });
+    const d = await autoActions.saveDripAction({ name: "Fresh drip", config: dripCfg({ tag: "J4Leads" }), activate: true });
+    const [fresh] = await q(sql`insert into contacts (team_id, name, phone, wa_opt_in_status, tags) values (${TEAM_A}, 'Brand New', '+97497000001', 'opted_in', '["J4Leads"]'::jsonb) returning id, updated_at`);
+    assert.equal(fresh.updated_at, null, "this is how the app inserts a new contact");
+    const r = await automations.runAutomations(NOW);
+    assert.ok(await jEnrol(j.automationId, fresh.id), "journey enrolled the new contact");
+    assert.ok(await enrol(d.automationId, fresh.id), "drip enrolled the new contact");
+    assert.ok(r.journeysEnrolled >= 1 && r.dripsEnrolled >= 1);
+  });
+
+  await check("journey: editing a live journey never moves anyone to the wrong step; a removed step ends it for those on it", async () => {
+    const cfgWait = { tag: "J3Leads", enrolExisting: false, steps: [JS("a3"), { id: "w3", type: "wait", hours: 5 }, JS("b3")] };
+    const saved = await journeyActions.saveJourneyAction({ name: "Editable", config: cfgWait, activate: true });
+    const J3 = saved.automationId;
+    const waiting = await mkc("J3 Waiting", "+97496000001", { tags: ["J3Leads"] });
+    await automations.runAutomations(NOW);
+    assert.equal((await jEnrol(J3, waiting)).node_id, "w3");
+    // change the wait length: they keep their place (same step id) and the new rules apply
+    const edited = await journeyActions.saveJourneyAction({ automationId: J3, name: "Editable", config: { ...cfgWait, steps: [JS("a3"), { id: "w3", type: "wait", hours: 1 }, JS("b3"), ] }, activate: true });
+    assert.equal(edited.success, true);
+    await dueNow(J3);
+    await automations.runAutomations(NOW);
+    assert.deepEqual(await jKeys(J3, waiting), ["node-a3", "node-b3"]);
+    // remove the step someone is on
+    const second = await mkc("J3 Second", "+97496000002", { tags: ["J3Leads"] });
+    await automations.runAutomations(NOW);
+    assert.equal((await jEnrol(J3, second)).node_id, "w3");
+    await journeyActions.saveJourneyAction({ automationId: J3, name: "Editable", config: { ...cfgWait, steps: [JS("a3")] }, activate: true });
+    await dueNow(J3);
+    await automations.runAutomations(NOW);
+    assert.equal((await jEnrol(J3, second)).exit_reason, "journey changed");
+    // pause = idle; delete cancels anything queued and others can't touch it
+    const third = await mkc("J3 Third", "+97496000003", { tags: ["J3Leads"] });
+    await autoActions.setAutomationStatusAction(J3, "paused");
+    await automations.runAutomations(NOW);
+    assert.equal((await q(sql`select 1 from wa_automation_enrollments where automation_id = ${J3} and contact_id = ${third}`)).length, 0, "paused journeys enrol nobody");
+    await autoActions.setAutomationStatusAction(J3, "active");
+    await automations.runAutomations(NOW);
+    assert.deepEqual(await jKeys(J3, third), ["node-a3"]);
+    assert.equal((await autoActions.deleteAutomationAction(J3)).success, true);
+    assert.equal((await q(sql`select 1 from campaign_recipients r join campaigns c on c.id = r.campaign_id where c.automation_id = ${J3} and r.status = 'queued'`)).length, 0);
+    assert.match((await journeyActions.saveJourneyAction({ automationId: J3, name: "x", config: cfgWait, activate: true })).error, /wasn't found/);
+  });
+
   console.log("\ntemplates: draft, submit to Meta, errors, edit, sync, duplicate, delete");
   const tplActions = R("lib/whatsapp-campaigns/template-actions.ts");
   const schema = R("lib/whatsapp-campaigns/template-schema.ts");
