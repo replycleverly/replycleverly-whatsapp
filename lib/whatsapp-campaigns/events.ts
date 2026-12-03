@@ -10,6 +10,7 @@ import { classifyOptOut } from "./opt-out";
 import { classifySendError } from "./send-errors";
 import { recordFlowResponse } from "./flow-responses";
 import { describeOrder, recordRecipientEvent, type InboundOrder } from "./recipient-events";
+import { sendOwnerAlert } from "./alerts";
 import { refreshCampaignStats } from "./sender";
 import { sendUnsubscribeConfirmation } from "./unsubscribe-reply";
 import { humanizeRejection } from "./template-status";
@@ -325,6 +326,14 @@ async function handleTemplateStatus(wabaId: string, v: TemplateStatusValue): Pro
       ? humanizeRejection(v.reason, v.rejection_info?.recommendation)
       : null;
 
+  // Remember which templates actually CHANGE status, so the owner is told once, not on every repeated webhook.
+  const before = (await db.execute(sql`
+    select id, team_id as "teamId", name, status
+      from wa_templates
+     where meta_template_id = ${metaId} and is_deleted = false
+       and connection_id in (select id from channel_connections where channel = 'whatsapp' and waba_id = ${wabaId})
+  `)) as unknown as { id: string; teamId: string; name: string; status: string }[];
+
   const res = await db.execute(sql`
     update wa_templates
        set status = ${event}, rejection_reason = ${reason}, last_synced_at = now(), updated_at = now()
@@ -332,5 +341,15 @@ async function handleTemplateStatus(wabaId: string, v: TemplateStatusValue): Pro
        and connection_id in (select id from channel_connections where channel = 'whatsapp' and waba_id = ${wabaId})
     returning id
   `);
+
+  if (event === "APPROVED" || event === "REJECTED") {
+    for (const t of before) {
+      if (t.status.toUpperCase() === event) continue;
+      await sendOwnerAlert(
+        t.teamId,
+        event === "APPROVED" ? { kind: "template_approved", name: t.name } : { kind: "template_rejected", name: t.name, reason },
+      );
+    }
+  }
   return { handled: true, detail: `${(res as unknown as unknown[]).length} template(s) updated` };
 }

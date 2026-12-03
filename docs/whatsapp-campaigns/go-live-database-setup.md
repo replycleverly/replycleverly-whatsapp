@@ -18,7 +18,7 @@ Vercel project: `replycleverly-whatsapp` (team "Reply Cleverly's projects")
    - **Session pooler (port 5432)**: used only to apply the migrations in step 2. The 6543 URL cannot run migrations.
 
 ## 2. Build the database (all migrations, once, on the NEW project only)
-The first migration builds the whole schema from zero, including the reference data, and the rest follow in date order. The six newest are the WhatsApp ones (`20261124` to `20261129`). The extensions it needs (vector, citext, pgcrypto, uuid-ossp, vault) are available on every Supabase project.
+The first migration builds the whole schema from zero, including the reference data, and the rest follow in date order. The seven newest are the WhatsApp ones (`20261124` to `20261203`). The extensions it needs (vector, citext, pgcrypto, uuid-ossp, vault) are available on every Supabase project.
 
 ```bash
 git clone https://github.com/replycleverly/replycleverly-whatsapp.git
@@ -28,12 +28,12 @@ npm i -g supabase            # or: brew install supabase/tap/supabase
 # 1) look first: lists what would be applied, runs nothing
 supabase db push --dry-run --db-url "postgresql://postgres.<ref>:<ENCODED-PASSWORD>@aws-0-<region>.pooler.supabase.com:5432/postgres"
 
-# 2) apply (only after the dry run shows ~73 migrations and the target is the NEW project)
+# 2) apply (only after the dry run shows ~74 migrations and the target is the NEW project)
 supabase db push --db-url "postgresql://postgres.<ref>:<ENCODED-PASSWORD>@aws-0-<region>.pooler.supabase.com:5432/postgres"
 ```
 - Double-check the project reference in the URL is the **new** project before the second command.
 - Don't edit any migration file. If one fails, send me the exact error text.
-- Afterwards, in the Supabase SQL editor, this should return one row with 6 columns, none of them null: `select to_regclass('public.wa_templates'), to_regclass('public.wa_flows'), to_regclass('public.wa_flow_responses'), to_regclass('public.wa_recipient_events'), to_regclass('public.wa_journey_steps'), to_regclass('public.campaign_recipients');`
+- Afterwards, in the Supabase SQL editor, this should return one row with 7 columns, none of them null: `select to_regclass('public.wa_templates'), to_regclass('public.wa_flows'), to_regclass('public.wa_flow_responses'), to_regclass('public.wa_recipient_events'), to_regclass('public.wa_journey_steps'), to_regclass('public.wa_alert_settings'), to_regclass('public.campaign_recipients');`
 
 ## 3. Auth settings (new Supabase project → Authentication → URL Configuration)
 - **Site URL:** `https://whatsapps.replycleverly.com`

@@ -5,6 +5,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { campaignRecipients, campaigns, contacts, waTemplates } from "@/lib/db/schema";
 
+import { sendOwnerAlert } from "./alerts";
 import { resolveWhatsAppConnection, type WaConnection } from "./connection";
 import { funnelRates, type FunnelCounts } from "./engine";
 import { sendTemplateMessage } from "./meta-client";
@@ -114,12 +115,15 @@ export async function processCampaigns(opts: { campaignId?: string } = {}): Prom
 }
 
 async function pauseCampaign(campaignId: string, reason: string) {
-  await getDb().execute(sql`
+  const paused = (await getDb().execute(sql`
     update campaigns
        set status = 'PAUSED', updated_at = now(),
            stats = jsonb_set(coalesce(stats, '{}'::jsonb), '{pauseReason}', to_jsonb(${reason}::text))
      where id = ${campaignId} and status = 'SENDING'
-  `);
+    returning team_id as "teamId", name, automation_id as "automationId"
+  `)) as unknown as { teamId: string; name: string; automationId: string | null }[];
+  const c = paused[0];
+  if (c && !c.automationId) await sendOwnerAlert(c.teamId, { kind: "campaign_paused", name: c.name, reason });
 }
 
 async function runCampaign(
@@ -288,11 +292,22 @@ async function finishIfDone(campaignId: string) {
       from campaign_recipients where campaign_id = ${campaignId}
   `)) as unknown as { open: number; ok: number }[];
   if (!row || row.open > 0) return;
-  await getDb().execute(sql`
+  const done = (await getDb().execute(sql`
     update campaigns
        set status = ${row.ok > 0 ? "SENT" : "FAILED"}::campaign_status_enum, completed_at = now(), sent_at = now(), updated_at = now()
      where id = ${campaignId} and status = 'SENDING'
-  `);
+    returning team_id as "teamId", name, automation_id as "automationId"
+  `)) as unknown as { teamId: string; name: string; automationId: string | null }[];
+  // Only the campaign that really just finished is announced (the update matches once), and not the
+  // hidden campaigns that automations create behind the scenes.
+  const c = done[0];
+  if (c && !c.automationId) {
+    const [t] = (await getDb().execute(sql`select count(*)::int as total from campaign_recipients where campaign_id = ${campaignId}`)) as unknown as { total: number }[];
+    await sendOwnerAlert(
+      c.teamId,
+      row.ok > 0 ? { kind: "campaign_sent", name: c.name, sent: row.ok, total: t?.total ?? row.ok } : { kind: "campaign_failed", name: c.name },
+    );
+  }
 }
 
 /** Counts per outcome - the one query behind the list cards and the report. */

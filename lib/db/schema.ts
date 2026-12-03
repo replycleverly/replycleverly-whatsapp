@@ -3382,6 +3382,20 @@ export * from "./questionnaire-schema";
 
 
 /* ── WhatsApp automations: reminders + drips ─────────────────────────── */
+/** Who gets a WhatsApp message when a template is approved / rejected or a campaign finishes (one row per business). */
+export const waAlertSettings = pgTable("wa_alert_settings", {
+  teamId: uuid("team_id")
+    .primaryKey()
+    .references(() => teams.id, { onDelete: "cascade" }),
+  recipientPhone: text("recipient_phone"),
+  notifyTemplates: boolean("notify_templates").notNull().default(false),
+  notifyCampaigns: boolean("notify_campaigns").notNull().default(false),
+  fallbackTemplate: text("fallback_template"),
+  fallbackLanguage: text("fallback_language").notNull().default("en"),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+export type WaAlertSettingsRow = typeof waAlertSettings.$inferSelect;
+
 export const waAutomations = pgTable(
   "wa_automations",
   {

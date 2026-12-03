@@ -1,6 +1,6 @@
 "use client";
 
-import { Contact, LayoutDashboard, Megaphone, MessageSquareText, Workflow, type LucideIcon } from "lucide-react";
+import { Contact, LayoutDashboard, Megaphone, MessageSquareText, Settings, Workflow, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
@@ -42,6 +42,7 @@ const STEPS: Step[] = [
     num: 4,
     also: [`${BASE}/reminder-wizard`, `${BASE}/drip-wizard`, `${BASE}/journey-wizard`, `${BASE}/journeys`],
   },
+  { href: `${BASE}/settings`, label: "Settings", hint: "Profile, catalogue, calling", icon: Settings },
 ];
 
 function isActive(step: Step, pathname: string): boolean {
@@ -63,7 +64,7 @@ export function WaShell({ children }: { children: ReactNode }) {
     // cut off at the bottom edge). pb-6 leaves breathing room under the last box.
     <div className="flex min-h-full shrink-0 flex-col gap-4 pb-6">
       <nav aria-label="WhatsApp Campaigns" className="space-y-3">
-        <ol className="grid grid-cols-2 gap-2.5 md:grid-cols-3 xl:grid-cols-5">
+        <ol className="grid grid-cols-2 gap-2.5 md:grid-cols-3 xl:grid-cols-6">
           {STEPS.map((s) => {
             const active = current?.href === s.href;
             return (

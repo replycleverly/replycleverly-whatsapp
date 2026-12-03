@@ -1583,9 +1583,14 @@ async function main() {
     let expected = 0;
     for (const st of starters.STARTERS) {
       for (const l of starters.starterLanguages(st)) {
-        expected++;
         const form = starters.starterForm(st.id, l.code);
         const r = await tplActions.saveTemplateAction({ connectionId: CONN, form, submit: true });
+        if (st.carousel) {
+          // Carousel cards need the person's own pictures, so a starter is refused until they upload them.
+          assert.match(String(r.error), /upload an example (image|video)/, `${st.id}/${l.code}: ${JSON.stringify(r)}`);
+          continue;
+        }
+        expected++;
         assert.equal(r.success, true, `${st.id}/${l.code}: ${JSON.stringify(r)}`);
       }
     }
@@ -1933,6 +1938,71 @@ async function main() {
       const r = await autoActions.saveReminderAction({ name: "Menu reminder", config: { templateId: t, mapping: { thumb: { type: "text", value: "b1" } }, tags: [], dateField: "birthday", dateFormat: "DMY", repeat: "yearly", daysBefore: 0, sendTime: "09:00", timezone: "UTC" }, activate: true });
       assert.match(r.error, /catalog and multi-product templates need products/);
     }
+  });
+
+  console.log("\nowner alerts");
+  const OWNER = "97455123456";
+  const [atpl] = await q(sql`insert into wa_templates (team_id, connection_id, name, language, category, status, meta_template_id, components)
+    values (${TEAM_A}, ${CONN}, 'alert_tpl', 'en', 'MARKETING', 'APPROVED', '7777', ${JSON.stringify(components)}::jsonb) returning id`);
+  const ATPL = atpl.id as string;
+  const alertsMod = R("lib/whatsapp-campaigns/alerts.ts");
+  const ownerSends = () => sends().filter((c) => c.body?.to === OWNER);
+  await check("alerts are off by default: a template review sends the owner nothing", async () => {
+    graph = () => okSend();
+    await q(sql`update wa_templates set status = 'PENDING' where id = ${ATPL}`);
+    calls.length = 0;
+    await events.handleWhatsAppEvent({ type: "template_status", wabaId: "999", value: { event: "APPROVED", message_template_id: "7777" } });
+    assert.equal(ownerSends().length, 0);
+  });
+  await check("with template alerts on, approval and rejection are texted once each (a repeated webhook is not)", async () => {
+    graph = () => okSend();
+    await q(sql`insert into wa_alert_settings (team_id, recipient_phone, notify_templates, notify_campaigns) values (${TEAM_A}, ${OWNER}, true, true)`);
+    await q(sql`update wa_templates set status = 'PENDING' where id = ${ATPL}`);
+    calls.length = 0;
+    await events.handleWhatsAppEvent({ type: "template_status", wabaId: "999", value: { event: "APPROVED", message_template_id: "7777" } });
+    await events.handleWhatsAppEvent({ type: "template_status", wabaId: "999", value: { event: "APPROVED", message_template_id: "7777" } });
+    assert.equal(ownerSends().length, 1, "second identical event is silent");
+    assert.equal(ownerSends()[0].body.type, "text");
+    assert.match(ownerSends()[0].body.text.body, /"alert_tpl" was approved/);
+    calls.length = 0;
+    await events.handleWhatsAppEvent({ type: "template_status", wabaId: "999", value: { event: "REJECTED", message_template_id: "7777", reason: "INCORRECT_CATEGORY" } });
+    assert.equal(ownerSends().length, 1);
+    assert.match(ownerSends()[0].body.text.body, /rejected.*category/i);
+    await q(sql`update wa_templates set status = 'APPROVED', rejection_reason = null where id = ${ATPL}`);
+  });
+  await check("a finished campaign is announced to the owner; only the campaign that just finished", async () => {
+    graph = () => okSend();
+    const c = await newCampaign({ name: "alert-me", tpl: ATPL, conn: CONN });
+    await addRecipients(c, ["97459000001", "97459000002"]);
+    calls.length = 0;
+    await sender.processCampaigns({ campaignId: c });
+    const msgs = ownerSends().map((x) => x.body.text.body);
+    assert.equal(msgs.length, 1);
+    assert.match(msgs[0], /"alert-me" finished\. 2 of 2/);
+    calls.length = 0;
+    await sender.processCampaigns({ campaignId: c });
+    assert.equal(ownerSends().length, 0, "not announced again");
+  });
+  await check("when the 24-hour window is closed the named template carries the alert; with no template the failure is reported, never thrown", async () => {
+    graph = (call) => (call.body?.type === "text" ? metaError(400, 131047, "Re-engagement message: more than 24 hours have passed") : okSend());
+    const [s] = await q(sql`select * from wa_alert_settings where team_id = ${TEAM_A}`);
+    calls.length = 0;
+    const none = await alertsMod.deliverAlertText(TEAM_A, "hello", { teamId: TEAM_A, recipientPhone: OWNER, notifyTemplates: true, notifyCampaigns: true, fallbackTemplate: null, fallbackLanguage: "en", updatedAt: new Date() });
+    assert.equal(none.ok, false);
+    await q(sql`update wa_alert_settings set fallback_template = 'owner_alert', fallback_language = 'en_US' where team_id = ${TEAM_A}`);
+    const [s2] = await q(sql`select recipient_phone as "recipientPhone", fallback_template as "fallbackTemplate", fallback_language as "fallbackLanguage" from wa_alert_settings where team_id = ${TEAM_A}`);
+    calls.length = 0;
+    const r = await alertsMod.deliverAlertText(TEAM_A, "hello there", { ...s, ...s2 });
+    assert.deepEqual([r.ok, r.via], [true, "template"]);
+    const t = ownerSends().find((x) => x.body.type === "template");
+    assert.equal(t.body.template.name, "owner_alert");
+    assert.equal(t.body.template.language.code, "en_US");
+    assert.equal(t.body.template.components[0].parameters[0].text, "hello there");
+    graph = () => metaError(500, 1, "boom");
+    await q(sql`update wa_templates set status = 'PENDING' where id = ${ATPL}`);
+    const ok = await events.handleWhatsAppEvent({ type: "template_status", wabaId: "999", value: { event: "APPROVED", message_template_id: "7777" } });
+    assert.equal(ok.handled, true, "a failed alert never breaks the webhook");
+    graph = () => okSend();
   });
 
 }

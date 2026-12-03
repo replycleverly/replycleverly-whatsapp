@@ -548,3 +548,87 @@ export async function listCatalogProducts(auth: MetaAuth, catalogId: string, opt
   }
   return out.slice(0, max);
 }
+
+/* ───────────────────────── business profile, commerce, calling, MM Lite ───────────────────────── */
+
+/**
+ * Endpoints (Meta docs; the profile and commerce ones are documented, calling and MM Lite are
+ * UNVERIFIED against a live account and fail with a plain message rather than a guess):
+ *   GET/POST /{phone-number-id}/whatsapp_business_profile   about, address, description, email, websites, vertical, profile_picture_handle
+ *   GET/POST /{phone-number-id}/whatsapp_commerce_settings  is_cart_enabled, is_catalog_visible (sent as query parameters)
+ *   GET/POST /{phone-number-id}/settings                    calling.status ENABLED | DISABLED
+ *   GET      /{waba-id}?fields=marketing_messages_lite_api_status
+ * Needs the whatsapp_business_management permission on the token.
+ */
+
+export type MetaBusinessProfile = {
+  about?: string;
+  address?: string;
+  description?: string;
+  email?: string;
+  websites?: string[];
+  vertical?: string;
+  profile_picture_url?: string;
+};
+
+export async function getBusinessProfile(auth: MetaAuth, phoneNumberId: string): Promise<MetaBusinessProfile> {
+  const res = await graph<{ data?: MetaBusinessProfile[] }>(auth, `${phoneNumberId}/whatsapp_business_profile`, {
+    query: { fields: "about,address,description,email,profile_picture_url,websites,vertical" },
+    timeoutMs: 15_000,
+  });
+  return res.data?.[0] ?? {};
+}
+
+export async function updateBusinessProfile(
+  auth: MetaAuth,
+  phoneNumberId: string,
+  body: { about: string; description: string; address: string; email: string; websites: string[]; vertical: string; profile_picture_handle?: string },
+) {
+  const { profile_picture_handle, vertical, ...rest } = body;
+  return graph<{ success?: boolean }>(auth, `${phoneNumberId}/whatsapp_business_profile`, {
+    method: "POST",
+    json: {
+      messaging_product: "whatsapp",
+      ...rest,
+      // "UNDEFINED" means "leave the category alone": sending it would be rejected.
+      ...(vertical && vertical !== "UNDEFINED" ? { vertical } : {}),
+      ...(profile_picture_handle ? { profile_picture_handle } : {}),
+    },
+  });
+}
+
+export async function setCommerceSettings(auth: MetaAuth, phoneNumberId: string, s: { cartEnabled?: boolean; catalogVisible?: boolean }) {
+  const query: Record<string, string> = {};
+  if (s.cartEnabled !== undefined) query.is_cart_enabled = String(s.cartEnabled);
+  if (s.catalogVisible !== undefined) query.is_catalog_visible = String(s.catalogVisible);
+  return graph<{ success?: boolean }>(auth, `${phoneNumberId}/whatsapp_commerce_settings`, { method: "POST", query });
+}
+
+export async function getCallingState(auth: MetaAuth, phoneNumberId: string): Promise<"ENABLED" | "DISABLED" | null> {
+  const res = await graph<{ calling?: { status?: string } }>(auth, `${phoneNumberId}/settings`, { query: { fields: "calling" }, timeoutMs: 10_000 });
+  const s = res.calling?.status;
+  return s === "ENABLED" || s === "DISABLED" ? s : null;
+}
+
+export async function setCallingState(auth: MetaAuth, phoneNumberId: string, status: "ENABLED" | "DISABLED") {
+  return graph<{ success?: boolean }>(auth, `${phoneNumberId}/settings`, { method: "POST", json: { calling: { status } } });
+}
+
+export async function getMmLiteStatus(auth: MetaAuth, wabaId: string): Promise<string | null> {
+  const res = await graph<{ marketing_messages_lite_api_status?: string }>(auth, wabaId, {
+    query: { fields: "marketing_messages_lite_api_status" },
+    timeoutMs: 10_000,
+  });
+  return res.marketing_messages_lite_api_status ?? null;
+}
+
+/** Plain-English text for a failure from the profile / settings calls. */
+export function settingsErrorMessage(e: unknown): string {
+  if (e instanceof MetaApiError) {
+    if (e.code === 10 || e.code === 200 || e.code === 190 || e.status === 401 || e.status === 403) {
+      return "Meta didn't accept this WhatsApp connection (it may have expired or lack the whatsapp_business_management permission). Reconnect WhatsApp in Integrations, then try again.";
+    }
+    return `Meta said: ${e.userMessage ?? e.details ?? e.message}`;
+  }
+  return "Couldn't reach Meta. Check your connection and try again.";
+}
