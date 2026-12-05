@@ -1100,7 +1100,9 @@ async function main() {
   console.log("\njourneys: branches, wait for a reaction, tags, report");
   const journeyActions = R("lib/whatsapp-campaigns/journey-actions.ts");
   const journeyQueries = R("lib/whatsapp-campaigns/journey-queries.ts");
-  const JS = (id: string) => ({ id, type: "send", templateId: AT, mapping: nm });
+  // The same message with a reply button: a journey may only wait for a tap after a message that has one.
+  const [bt] = await q(sql`insert into wa_templates (team_id, connection_id, name, language, category, status, meta_template_id, components) values (${TEAM_A}, ${CONN}, 'auto_birthday_btn', 'en', 'MARKETING', 'APPROVED', null, ${JSON.stringify([...autoComponents, { type: "BUTTONS", buttons: [{ type: "QUICK_REPLY", text: "Yes please" }] }])}::jsonb) returning id`);
+  const JS = (id: string) => ({ id, type: "send", templateId: bt.id as string, mapping: nm });
   const jcfg = (over: Record<string, unknown> = {}) => ({
     tag: "JLeads", enrolExisting: false,
     steps: [JS("a"), { id: "wf", type: "wait_for", hours: 72, condition: { kind: "button", label: "Yes please" }, yes: [JS("b"), { id: "t1", type: "tag", action: "add", tag: "interested" }], no: [{ id: "t2", type: "tag", action: "add", tag: "cold" }, JS("c")] }],
@@ -1285,6 +1287,115 @@ async function main() {
     assert.equal((await autoActions.deleteAutomationAction(J3)).success, true);
     assert.equal((await q(sql`select 1 from campaign_recipients r join campaigns c on c.id = r.campaign_id where c.automation_id = ${J3} and r.status = 'queued'`)).length, 0);
     assert.match((await journeyActions.saveJourneyAction({ automationId: J3, name: "x", config: cfgWait, activate: true })).error, /wasn't found/);
+  });
+
+  console.log("\njourney builder: dates, sending hours, stop rules, entering again, drafts");
+  const clock = (iso: string) => new Date(iso);
+  const mkj = async (name: string, config: Record<string, unknown>) => {
+    const r = await journeyActions.saveJourneyAction({ name, config: { enrolExisting: false, timezone: "UTC", ...config }, activate: true });
+    assert.equal(r.success, true, JSON.stringify(r));
+    return r.automationId as string;
+  };
+
+  await check("builder: a half-built draft is kept with all its settings, but can't be switched on", async () => {
+    const config = { tag: "", enrolExisting: false, steps: [{ id: "a", type: "send", templateId: "", mapping: {} }], description: "Half done", timezone: "Asia/Qatar", sendFrom: "09:00", sendTo: "21:00", onEnd: "finish", reentry: true };
+    const r = await journeyActions.saveJourneyAction({ name: "Half", config, activate: false });
+    assert.equal(r.success, true, JSON.stringify(r));
+    const row = await one(sql`select status, config from wa_automations where id = ${r.automationId}`);
+    assert.equal(row.status, "draft");
+    for (const k of ["description", "timezone", "sendFrom", "sendTo", "onEnd", "reentry"] as const) assert.equal(row.config[k], (config as any)[k], k);
+    assert.match((await autoActions.setAutomationStatusAction(r.automationId, "active")).error, /list that starts/);
+    assert.match((await journeyActions.saveJourneyAction({ name: "Late", activate: true, config: jcfg({ endAt: "2020-01-01T00:00" }) })).error, /already passed/);
+    assert.match((await journeyActions.saveJourneyAction({ name: "Clash", activate: true, config: jcfg({ stopOnReply: true }) })).error, /Stop if the customer replies/);
+  });
+
+  await check("builder: nothing happens before the start date", async () => {
+    const id = await mkj("Starts later", { tag: "K1", steps: [JS("a")], startAt: "2026-12-02T09:00" });
+    const c = await mkc("K1 One", "+97498000001", { tags: ["K1"] });
+    await automations.runAutomations(NOW);
+    assert.equal((await q(sql`select 1 from wa_automation_enrollments where automation_id = ${id}`)).length, 0);
+    await automations.runAutomations(clock("2026-12-02T09:01:00Z"));
+    assert.deepEqual(await jKeys(id, c), ["node-a"]);
+  });
+
+  await check("builder: messages wait for the sending hours", async () => {
+    const id = await mkj("Office hours", { tag: "K2", steps: [JS("a")], sendFrom: "12:00", sendTo: "13:00" });
+    const c = await mkc("K2 One", "+97498000002", { tags: ["K2"] });
+    await automations.runAutomations(NOW); // 10:00, before the window
+    assert.deepEqual(await jKeys(id, c), []);
+    assert.equal(new Date((await jEnrol(id, c)).next_run_at).toISOString(), "2026-12-01T12:00:00.000Z");
+    await dueNow(id);
+    await automations.runAutomations(clock("2026-12-01T12:30:00Z"));
+    assert.deepEqual(await jKeys(id, c), ["node-a"]);
+  });
+
+  const waitThenSend = [JS("a"), { id: "w", type: "wait", hours: 5 }, JS("b")];
+  await check("builder: at the end date everyone is stopped and nothing queued goes out; or those inside finish", async () => {
+    const stop = await mkj("Ends, stop", { tag: "K3", steps: waitThenSend, endAt: "2030-01-01T00:00" });
+    const finish = await mkj("Ends, finish", { tag: "K3", steps: waitThenSend, endAt: "2030-01-01T00:00", onEnd: "finish" });
+    const c = await mkc("K3 One", "+97498000003", { tags: ["K3"] });
+    await automations.runAutomations(NOW);
+    assert.deepEqual(await jKeys(stop, c), ["node-a"]);
+    const late = await mkc("K3 Late", "+97498000004", { tags: ["K3"] });
+    await dueNow(stop);
+    await dueNow(finish);
+    await automations.runAutomations(clock("2030-02-01T00:00:00Z"));
+    const e = await jEnrol(stop, c);
+    assert.deepEqual([e.status, e.exit_reason], ["exited", "journey ended"]);
+    assert.equal((await stepRecipients(stop, c)).filter((r: any) => r.s === "queued").length, 0);
+    assert.deepEqual(await jKeys(finish, c), ["node-a", "node-b"]);
+    for (const id of [stop, finish]) assert.equal((await q(sql`select 1 from wa_automation_enrollments where automation_id = ${id} and contact_id = ${late}`)).length, 0, "nobody new after the end");
+  });
+
+  await check("builder: 'stop if the customer replies' ends it before the next message", async () => {
+    const id = await mkj("Stop on reply", { tag: "K4", steps: waitThenSend, stopOnReply: true });
+    const talker = await mkc("K4 Talker", "+97498000005", { tags: ["K4"] });
+    const quiet = await mkc("K4 Quiet", "+97498000006", { tags: ["K4"] });
+    await automations.runAutomations(NOW);
+    graph = () => okSend();
+    await sender.processCampaigns({});
+    await say("97498000005", "thanks");
+    await dueNow(id);
+    await automations.runAutomations(NOW);
+    assert.equal((await jEnrol(id, talker)).exit_reason, "replied");
+    assert.deepEqual(await jKeys(id, talker), ["node-a"]);
+    assert.deepEqual(await jKeys(id, quiet), ["node-a", "node-b"]);
+  });
+
+  await check("builder: a date start sends on the day, once, and again the next year", async () => {
+    const id = await mkj("Birthday journey", { tag: "K5", steps: [JS("a")], start: { type: "date", dateField: "birthday", dateFormat: "DMY", repeat: "yearly", daysBefore: 0, sendTime: "09:00" } });
+    const today = await mkc("K5 Today", "+97498000007", { tags: ["K5"], custom: { birthday: "01/12/1990" } });
+    const other = await mkc("K5 Other", "+97498000008", { tags: ["K5"], custom: { birthday: "05/05/1990" } });
+    await automations.runAutomations(clock("2026-12-01T08:00:00Z"));
+    assert.deepEqual(await jKeys(id, today), [], "not before the start time");
+    await automations.runAutomations(NOW);
+    await automations.runAutomations(NOW);
+    assert.deepEqual(await jKeys(id, today), ["node-a@2026-12-01"]);
+    assert.deepEqual(await jKeys(id, other), []);
+    await automations.runAutomations(clock("2027-12-01T10:00:00Z"));
+    assert.deepEqual(await jKeys(id, today), ["node-a@2026-12-01", "node-a@2027-12-01"]);
+    const rep = await journeyQueries.getJourneyReport(TEAM_A, id);
+    assert.ok(rep.messages.a?.campaignId, "both years are reported under the same message");
+    // an edit keeps the "already ran" mark, so saving at noon doesn't send twice
+    const row = await one(sql`select config from wa_automations where id = ${id}`);
+    assert.equal(row.config.lastRun, "2027-12-01");
+    await journeyActions.saveJourneyAction({ automationId: id, name: "Birthday journey", config: { ...row.config, lastRun: undefined }, activate: false });
+    assert.equal((await one(sql`select config from wa_automations where id = ${id}`)).config.lastRun, "2027-12-01");
+  });
+
+  await check("builder: 'can enter again' sends again after the customer is removed from the list and re-added", async () => {
+    const again = await mkj("Again", { tag: "K6", steps: [JS("a")], reentry: true });
+    const once = await mkj("Once only", { tag: "K6", steps: [JS("a")] });
+    const c = await mkc("K6 One", "+97498000009", { tags: ["K6"] });
+    await automations.runAutomations(NOW);
+    await automations.runAutomations(NOW);
+    assert.deepEqual(await jKeys(again, c), ["node-a"], "still in the list: not again");
+    await q(sql`update contacts set tags = '[]'::jsonb, updated_at = now() where id = ${c}`);
+    await automations.runAutomations(NOW);
+    await q(sql`update contacts set tags = '["K6"]'::jsonb, updated_at = now() where id = ${c}`);
+    await automations.runAutomations(NOW);
+    assert.deepEqual(await jKeys(again, c), ["node-a", "node-a~1"]);
+    assert.deepEqual(await jKeys(once, c), ["node-a"]);
   });
 
   console.log("\ntemplates: draft, submit to Meta, errors, edit, sync, duplicate, delete");
@@ -2003,6 +2114,437 @@ async function main() {
     const ok = await events.handleWhatsAppEvent({ type: "template_status", wabaId: "999", value: { event: "APPROVED", message_template_id: "7777" } });
     assert.equal(ok.handled, true, "a failed alert never breaks the webhook");
     graph = () => okSend();
+  });
+
+  console.log("\njourney builder: WhatsApp Flow, carousel and card positions");
+  await check("a journey sends a Flow template; filling it in takes the 'if yes' path", async () => {
+    graph = (c) => (c.method === "GET" ? Response.json({ whatsapp_business_manager_messaging_limit: "TIER_250" }) : okSend());
+    const steps = [
+      { id: "f", type: "send", templateId: flowTpl.id, mapping: {}, variant: "form" },
+      { id: "w", type: "wait_for", condition: { kind: "form" }, hours: 24, yes: [{ id: "y", type: "tag", action: "add", tag: "filled" }], no: [] },
+    ];
+    const id = await mkj("Flow journey", { tag: "KF", steps, layout: { f: -40, gone: 5, w: 0 } });
+    const saved = (await one(sql`select config from wa_automations where id = ${id}`)).config;
+    assert.deepEqual(saved.layout, { f: -40 }, "positions kept for real, moved cards only");
+    assert.equal(saved.steps[0].variant, "form");
+
+    const c = await mkc("KF One", "+97498000100", { tags: ["KF"] });
+    calls.length = 0;
+    await automations.runAutomations(NOW);
+    await sender.processCampaigns();
+    const sent = sends().find((x) => x.body.to === "97498000100")!;
+    const btn = sent.body.template.components.find((x: any) => x.type === "button");
+    assert.equal(btn.sub_type, "flow");
+    const rec = await one(sql`select r.id, r.wa_message_id, r.campaign_id from campaign_recipients r join campaigns k on k.id = r.campaign_id where k.automation_id = ${id} and r.contact_id = ${c}`);
+    assert.equal(btn.parameters[0].action.flow_token, rec.id);
+
+    await events.handleWhatsAppEvent({ type: "inbound", phoneNumberId: "111", message: { id: "wamid.JFLOW1", from: "97498000100", type: "interactive", context: { id: rec.wa_message_id }, interactive: { type: "nfm_reply", nfm_reply: { name: "flow", body: "Sent", response_json: JSON.stringify({ flow_token: rec.id, full_name: "KF One" }) } } } });
+    await automations.runAutomations(clock("2026-12-01T11:00:00Z"));
+    assert.deepEqual((await one(sql`select tags from contacts where id = ${c}`)).tags.sort(), ["KF", "filled"]);
+    assert.equal((await reportQ.getCampaignReport(TEAM_A, rec.campaign_id, {})).flow.submitted, 1, "the answers are in the message report");
+  });
+  await check("a journey sends a carousel card by card; a birthday reminder still refuses one", async () => {
+    const car = await one(sql`select id from wa_templates where team_id = ${TEAM_A} and name = 'range_cards'`);
+    const mapping = {
+      card_0_media: { type: "text", value: "https://shop.example/0.jpg" }, card_0_u0: { type: "text", value: "one" },
+      card_1_media: { type: "text", value: "https://shop.example/1.jpg" }, card_1_u0: { type: "text", value: "two" },
+    };
+    const bad = await journeyActions.saveJourneyAction({ name: "Bad cards", activate: true, config: { enrolExisting: false, timezone: "UTC", tag: "KC", steps: [{ id: "s", type: "send", templateId: car.id, mapping: { ...mapping, card_0_media: { type: "text", value: "http://insecure" } }, variant: "cards" }] } });
+    assert.match(bad.error, /https/);
+    const id = await mkj("Cards journey", { tag: "KC", steps: [{ id: "s", type: "send", templateId: car.id, mapping, variant: "cards" }] });
+    await mkc("KC One", "+97498000101", { tags: ["KC"] });
+    calls.length = 0;
+    await automations.runAutomations(NOW);
+    await sender.processCampaigns();
+    const comp = sends().find((x) => x.body.to === "97498000101")!.body.template.components.find((x: any) => x.type === "carousel");
+    assert.equal(comp.cards.length, 2);
+    assert.equal(id.length, 36);
+    const reminder = await autoActions.saveReminderAction({ name: "No cards", config: reminderCfg({ templateId: car.id, mapping }), activate: true });
+    assert.match(reminder.error, /carousel templates/);
+  });
+  await check("a blank sheet can be saved as a draft but not published", async () => {
+    const config = { tag: "", enrolExisting: false, steps: [], timezone: "UTC" };
+    const draft = await journeyActions.saveJourneyAction({ name: "Blank", config, activate: false });
+    assert.equal(draft.success, true, JSON.stringify(draft));
+    const live = await journeyActions.saveJourneyAction({ automationId: draft.automationId, name: "Blank", config: { ...config, tag: "KB" }, activate: true });
+    assert.match(live.error, /at least one/i);
+  });
+
+  console.log("\nready-made journeys: every one of them, end to end");
+  const tree = R("lib/whatsapp-campaigns/journey-tree.ts");
+  const recipientEvents = R("lib/whatsapp-campaigns/recipient-events.ts");
+  const mkTpl = async (name: string, meta: string, comps: unknown[]) =>
+    (await one(sql`insert into wa_templates (team_id, connection_id, name, language, category, status, meta_template_id, components)
+      values (${TEAM_A}, ${CONN}, ${name}, 'en', 'MARKETING', 'APPROVED', ${meta}, ${JSON.stringify(comps)}::jsonb) returning id`)).id as string;
+  const body = { type: "BODY", text: "Hello from the shop, we have something for you today." };
+  const T = {
+    plain: await mkTpl("rm_plain", "801", [body]),
+    button: await mkTpl("rm_button", "802", [body, { type: "BUTTONS", buttons: [{ type: "QUICK_REPLY", text: "Yes please" }] }]),
+    link: await mkTpl("rm_link", "803", [body, { type: "BUTTONS", buttons: [{ type: "URL", text: "Shop", url: "https://app.test/public/r/{{1}}", example: ["abc"] }] }]),
+    form: flowTpl.id as string,
+    cart: catTpl.id as string,
+  };
+  const templateFor = (cond: string | undefined, variant: string | undefined) =>
+    variant === "form" ? T.form : variant === "cards" ? T.cart : cond === "button" ? T.button : cond === "link" ? T.link : T.plain;
+
+  /** Fill a ready-made journey the way a person would in the builder: a template on every message card. */
+  const fill = async (templateId: string) => {
+    const row = await one(sql`select components from wa_templates where id = ${templateId}`);
+    const mapping: Record<string, unknown> = {};
+    const vars = R("lib/whatsapp-campaigns/variables.ts");
+    const schema = R("lib/whatsapp-campaigns/template-schema.ts");
+    for (const slot of vars.mappingSlots(schema.summarizeComponents(row.components))) {
+      if (slot.optional) continue;
+      mapping[slot.key] = { type: "text", value: slot.kind === "link" ? "https://shop.example/offer" : slot.kind === "thumb" ? "b1" : "hello" };
+    }
+    return mapping;
+  };
+  const prepare = async (key: string, listTag: string) => {
+    const preset = tree.presetJourney(key);
+    const walk = async (steps: any[]) => {
+      for (let i = 0; i < steps.length; i++) {
+        const st = steps[i];
+        if (st.type === "send") {
+          // The template must offer what the next "wait for a reaction" card asks for.
+          const next = steps.slice(i + 1).find((x) => x.type === "wait_for");
+          st.templateId = templateFor(next?.condition.kind, st.variant);
+          st.mapping = await fill(st.templateId);
+        }
+        if (st.yes) { await walk(st.yes); await walk(st.no); }
+      }
+    };
+    await walk(preset.config.steps);
+    preset.config.tag = preset.config.start.type === "list" ? listTag : "";
+    return preset;
+  };
+
+  /** What the customer does when a journey waits for it. */
+  const react = async (kind: string, journeyId: string, contactId: string, phone: string) => {
+    const rec = await one(sql`select r.id, r.wa_message_id, r.campaign_id from campaign_recipients r join campaigns c on c.id = r.campaign_id
+      where c.automation_id = ${journeyId} and r.contact_id = ${contactId} order by r.sent_at desc limit 1`);
+    const inbound = (message: Record<string, unknown>) => events.handleWhatsAppEvent({ type: "inbound", phoneNumberId: "111", message: { id: `wamid.RM${++wamidSeq}`, from: phone, context: { id: rec.wa_message_id }, ...message } });
+    if (kind === "button") await inbound({ type: "button", button: { text: "Yes please", payload: "Yes please" } });
+    else if (kind === "reply") await inbound({ type: "text", text: { body: "Sounds good" } });
+    else if (kind === "link") await recipientEvents.recordRecipientEvent({ teamId: TEAM_A, campaignId: rec.campaign_id, recipientId: rec.id, kind: "link", detail: "https://shop.example/offer" });
+    else if (kind === "form") await inbound({ type: "interactive", interactive: { type: "nfm_reply", nfm_reply: { name: "flow", body: "Sent", response_json: JSON.stringify({ flow_token: rec.id, answer: "yes" }) } } });
+    else if (kind === "cart") await inbound({ type: "order", order: { catalog_id: "9001", product_items: [{ product_retailer_id: "b1", quantity: 1, item_price: 10, currency: "QAR" }] } });
+  };
+
+  /** Walk one customer through: at the n-th "wait for a reaction" they react if answers[n], else the time runs out. */
+  const run = async (journeyId: string, steps: any[], contactId: string, phone: string, answers: boolean[], at: Date) => {
+    const all = R("lib/whatsapp-campaigns/journey-config.ts").flattenJourney(steps);
+    let asked = 0;
+    for (let tick = 0; tick < 20; tick++) {
+      await automations.runAutomations(at);
+      await sender.processCampaigns();
+      const e = await jEnrol(journeyId, contactId);
+      if (!e || e.status !== "active") break;
+      const node = all.find((x: any) => x.id === e.node_id);
+      if (node.type === "wait_for" && e.wait_deadline && answers[asked++]) await react(node.condition.kind, journeyId, contactId, phone);
+      else if (e.wait_deadline) await dueNow(journeyId);
+    }
+    const e = await jEnrol(journeyId, contactId);
+    const sent = (await one(sql`select count(*)::int n from campaign_recipients r join campaigns c on c.id = r.campaign_id where c.automation_id = ${journeyId} and r.contact_id = ${contactId} and r.status in ('sent','delivered','read')`)).n;
+    const tags = ((await contactTags(contactId)) ?? []).filter((t: string) => !t.startsWith("RM")).sort();
+    return { status: e?.status, sent, tags };
+  };
+
+  // answers per customer -> messages they get and tags they end with.
+  const EXPECT: Record<string, [boolean[], number, string[]][]> = {
+    birthday: [[[], 1, []]], anniversary: [[[], 1, []]], appointment: [[[], 1, []]],
+    service: [[[true], 1, ["wants-booking"]], [[false], 1, []]],
+    renewal: [[[true], 1, ["renewal-interested"]], [[false], 2, []]],
+    payment: [[[], 2, []]], expiry: [[[], 2, []]],
+    followup: [[[true], 1, ["interested"]], [[false], 2, []]],
+    welcomeoffer: [[[], 2, []]], birthdayoffer: [[[], 2, []]],
+    flashsale: [[[true], 1, ["opened-sale"]], [[false], 2, []]],
+    stillthinking: [[[true], 2, []], [[false], 1, []]],
+    vip: [[[true], 1, ["vip-interested"]], [[false], 1, []]],
+    products: [[[true], 1, ["ordered"]], [[false], 2, []]],
+    welcome: [[[], 2, []]], nurture: [[[], 3, []]],
+    event: [[[true], 1, ["attending"]], [[false], 2, []]],
+    thankyou: [[[], 2, []]],
+    feedback: [[[true], 1, ["gave-feedback"]], [[false], 2, []]],
+    winback: [[[true], 1, ["re-engaged"]], [[false, true], 2, ["re-engaged"]], [[false, false], 2, ["inactive"]]],
+  };
+  const DATE_DAY: Record<string, number> = {};
+  let phoneSeq = 0;
+  graph = (c) => (c.method === "GET" ? Response.json({ whatsapp_business_manager_messaging_limit: "TIER_1K" }) : okSend());
+  await check("there is an expectation for every ready-made journey", async () => {
+    assert.deepEqual(tree.PRESETS.map((p: any) => p.key).sort(), Object.keys(EXPECT).sort());
+  });
+  for (const { key, title } of tree.PRESETS) {
+    await check(`${title}: messages and tags are right on every path`, async () => {
+      // Only this journey is running.
+      await q(sql`update wa_automations set status = 'paused' where team_id = ${TEAM_A}`);
+      for (const [index, [answers, messages, tags]] of EXPECT[key].entries()) {
+        const listTag = `RM-${key}-${index}`;
+        const preset = await prepare(key, listTag);
+        const start = preset.config.start;
+        const jid = await mkj(`${preset.name} ${index}`, preset.config);
+        const phone = `9749900${String(++phoneSeq).padStart(4, "0")}`;
+        const custom: Record<string, string> = {};
+        const outsider: Record<string, string> = {};
+        if (start.type === "date") {
+          const day = new Date(Date.UTC(2026, 11, 1 + start.daysBefore));
+          const [y, m, d] = [day.getUTCFullYear(), day.getUTCMonth() + 1, day.getUTCDate()];
+          const two = (n: number) => String(n).padStart(2, "0");
+          // Both ways of writing a date; a yearly date may be from a past year.
+          custom[start.dateField] = phoneSeq % 2 ? `${two(d)}/${two(m)}/${start.repeat === "yearly" ? 1990 : y}` : `${start.repeat === "yearly" ? 1990 : y}-${two(m)}-${two(d)}`;
+          outsider[start.dateField] = `${y}-${two(m)}-${two(d === 28 ? 27 : d + 1)}`;
+        }
+        const cid = await mkc(`RM ${key} ${index}`, `+${phone}`, { tags: start.type === "list" ? [listTag] : [], custom });
+        const other = await mkc(`RM other ${key} ${index}`, `+9749800${String(phoneSeq).padStart(4, "0")}`, { tags: [], custom: outsider });
+        const got = await run(jid, preset.config.steps, cid, phone, answers, clock("2026-12-01T10:00:00Z"));
+        assert.deepEqual(got, { status: "completed", sent: messages, tags: [...tags].sort() }, `${key}, answers ${JSON.stringify(answers)}`);
+        assert.equal(await jEnrol(jid, other), undefined, `${key}: someone without the date or list must not enter`);
+        await q(sql`update wa_automations set status = 'paused' where id = ${jid}`);
+      }
+    });
+  }
+  await check("a journey that waits for a tap cannot be published with a message that has no button", async () => {
+    const preset = await prepare("followup", "RM-nobutton");
+    preset.config.steps[0].templateId = T.plain;
+    preset.config.steps[0].mapping = {};
+    const r = await journeyActions.saveJourneyAction({ name: "No button", config: preset.config, activate: true });
+    assert.match(r.error ?? "", /quick-reply button/);
+  });
+
+  await check("a tap made during a 'Wait' card still counts, and one tap does not answer two waits", async () => {
+    await q(sql`update wa_automations set status = 'paused' where team_id = ${TEAM_A}`);
+    const waitTap = (id: string, yes: any[], no: any[]) => ({ id, type: "wait_for", condition: { kind: "button", label: "" }, hours: 24, yes, no });
+    const tagStep = (id: string, tag: string) => ({ id, type: "tag", action: "add", tag });
+    const jid = await mkj("Early tap", { tag: "RM-early", steps: [
+      JS("a"), { id: "w", type: "wait", hours: 24 },
+      waitTap("f", [tagStep("y", "early-yes"), waitTap("g", [tagStep("y2", "twice")], [tagStep("n2", "once")])], [tagStep("n", "early-no")]),
+    ] });
+    const cid = await mkc("RM early", "+97499910001", { tags: ["RM-early"] });
+    await automations.runAutomations(NOW);
+    await sender.processCampaigns();
+    await react("button", jid, cid, "97499910001"); // during the "Wait" card
+    await dueNow(jid);
+    await automations.runAutomations(NOW);
+    assert.ok((await contactTags(cid)).includes("early-yes"), "the early tap counts, with no extra waiting");
+    assert.equal((await jEnrol(jid, cid)).status, "active", "the second wait still waits for a new tap");
+    await dueNow(jid);
+    await automations.runAutomations(NOW);
+    const tags = await contactTags(cid);
+    assert.ok(tags.includes("once") && !tags.includes("twice") && !tags.includes("early-no"), JSON.stringify(tags));
+  });
+
+  console.log("\ntell my team, a path for each button, and a start when the customer writes");
+  const pauseAll = () => q(sql`update wa_automations set status = 'paused' where team_id = ${TEAM_A}`);
+  const OWNER_NO = "97455500000";
+  const toOwner = () => sends().filter((c) => c.body?.to === OWNER_NO);
+  const alertRows = async (cid: string) => (await q(sql`select type, severity, title, body from alerts where team_id = ${TEAM_A} and contact_id = ${cid}`)).map((r) => ({ ...r }));
+  const tick = async () => { await automations.runAutomations(NOW); await sender.processCampaigns(); };
+  const tagIt = (id: string, tag: string) => ({ id, type: "tag", action: "add", tag });
+  const received = async (jid: string, cid: string) =>
+    (await one(sql`select count(*)::int n from campaign_recipients r join campaigns c on c.id = r.campaign_id where c.automation_id = ${jid} and r.contact_id = ${cid} and r.status in ('sent','delivered','read')`)).n as number;
+
+  await check("tell my team: a dashboard alert and a WhatsApp to the alert number; the customer gets nothing extra", async () => {
+    await pauseAll();
+    await q(sql`delete from wa_alert_settings where team_id = ${TEAM_A}`);
+    await q(sql`insert into wa_alert_settings (team_id, recipient_phone, notify_templates, notify_campaigns) values (${TEAM_A}, ${OWNER_NO}, false, false)`);
+    const jid = await mkj("Hot lead", { tag: "NT1", steps: [JS("a"), { id: "n", type: "notify", note: "  Call them today  " }, tagIt("t", "told")] });
+    const cid = await mkc("Sara Notify", "+97499920101", { tags: ["NT1"] });
+    graph = () => okSend();
+    calls.length = 0;
+    await tick();
+    assert.deepEqual(await alertRows(cid), [{ type: "OTHER", severity: "INFO", title: "Hot lead: Sara Notify (+97499920101)", body: "Call them today" }]);
+    assert.equal(toOwner().length, 1);
+    assert.match(toOwner()[0].body.text.body, /Call them today - Sara Notify \(\+97499920101\), from your journey “Hot lead”/);
+    assert.equal(acceptedTo("97499920101"), 1);
+    assert.deepEqual(await jHistory(jid, cid), ["a/sent", "n/notified", "t/tagged"]);
+    await tick();
+    assert.equal((await alertRows(cid)).length, 1, "told once");
+  });
+
+  await check("tell my team: no alert number, or WhatsApp refusing, never stops the journey", async () => {
+    await pauseAll();
+    await q(sql`delete from wa_alert_settings where team_id = ${TEAM_A}`);
+    const jid = await mkj("Quiet lead", { tag: "NT2", steps: [JS("a"), { id: "n", type: "notify", note: "Follow up" }, tagIt("t", "told2")] });
+    const first = await mkc("NT Two", "+97499920102", { tags: ["NT2"] });
+    calls.length = 0;
+    await tick();
+    assert.equal((await alertRows(first)).length, 1);
+    assert.equal(toOwner().length, 0);
+    await q(sql`insert into wa_alert_settings (team_id, recipient_phone) values (${TEAM_A}, ${OWNER_NO})`);
+    const second = await mkc("NT Three", "+97499920103", { tags: ["NT2"] });
+    graph = (c) => (c.body?.to === OWNER_NO ? metaError(400, 131047, "Re-engagement message") : okSend());
+    await tick();
+    graph = () => okSend();
+    assert.equal((await alertRows(second)).length, 1);
+    assert.equal((await jEnrol(jid, second)).status, "completed");
+    assert.ok((await contactTags(second)).includes("told2"));
+    const empty = await journeyActions.saveJourneyAction({ name: "No note", activate: true, config: { enrolExisting: false, timezone: "UTC", tag: "NT2", steps: [JS("a"), { id: "n", type: "notify", note: " " }] } });
+    assert.match(empty.error, /note for your team/);
+    await q(sql`delete from wa_alert_settings where team_id = ${TEAM_A}`);
+  });
+
+  const threeButtons = await mkTpl("rm_three", "804", [body, { type: "BUTTONS", buttons: [{ type: "QUICK_REPLY", text: "Book" }, { type: "QUICK_REPLY", text: "Call me" }, { type: "QUICK_REPLY", text: "Not now" }] }]);
+  const ask = { id: "a", type: "send", templateId: threeButtons, mapping: {} };
+  const split = (over: Record<string, unknown> = {}) => ({
+    id: "b", type: "buttons", hours: 24,
+    paths: [
+      { id: "p1", label: "Book", steps: [tagIt("t1", "booked")] },
+      { id: "p2", label: "Call me", steps: [{ id: "n", type: "notify", note: "Wants a call" }, tagIt("t2", "call")] },
+      { id: "p3", label: "Not now", steps: [tagIt("t3", "later"), JS("c")] },
+    ],
+    no: [tagIt("t4", "silent")],
+    ...over,
+  });
+
+  await check("button paths: each tap takes its own path, another reply keeps waiting, no tap goes to Else", async () => {
+    await pauseAll();
+    const jid = await mkj("Three buttons", { tag: "BP1", steps: [ask, split()] });
+    const who = ["97499920201", "97499920202", "97499920203", "97499920204", "97499920205"];
+    const ids: string[] = [];
+    for (const [i, phone] of who.entries()) ids.push(await mkc(`BP ${i + 1}`, `+${phone}`, { tags: ["BP1"] }));
+    await tick();
+    const answer = async (i: number, message: Record<string, unknown>) => {
+      const rec = await one(sql`select r.wa_message_id from campaign_recipients r join campaigns c on c.id = r.campaign_id where c.automation_id = ${jid} and r.contact_id = ${ids[i]} limit 1`);
+      await events.handleWhatsAppEvent({ type: "inbound", phoneNumberId: "111", message: { id: `wamid.BP${++wamidSeq}`, from: who[i], context: { id: rec.wa_message_id }, ...message } });
+    };
+    const tapped = (text: string) => ({ type: "button", button: { text, payload: text } });
+    await answer(0, tapped("Book"));
+    await answer(1, tapped("call me"));
+    await answer(2, tapped("Not now"));
+    await answer(3, { type: "text", text: { body: "Book" } }); // typed, not tapped
+    await tick();
+    await tick();
+    const tags = async (i: number) => (await contactTags(ids[i])).filter((t) => t !== "BP1").sort();
+    assert.deepEqual(await tags(0), ["booked"]);
+    assert.deepEqual(await tags(1), ["call"]);
+    assert.equal((await alertRows(ids[1])).length, 1);
+    assert.deepEqual(await tags(2), ["later"]);
+    assert.equal(await received(jid, ids[2]), 2, "the follow-up on the 'Not now' path");
+    for (const i of [3, 4]) {
+      assert.deepEqual(await tags(i), [], `${i} still waiting`);
+      assert.equal((await jEnrol(jid, ids[i])).wait_event, "button");
+    }
+    await dueNow(jid);
+    await tick();
+    for (const i of [3, 4]) assert.deepEqual(await tags(i), ["silent"]);
+    const report = await journeyQueries.getJourneyReport(TEAM_A, jid);
+    assert.deepEqual(report.steps.b.outcomes, { "path:p1": 1, "path:p2": 1, "path:p3": 1, timed_out: 2 });
+  });
+
+  await check("button paths: one tap answers one split, and a button the message lacks cannot be published", async () => {
+    await pauseAll();
+    const again = { id: "second", type: "buttons", hours: 24, paths: [{ id: "q1", label: "Book", steps: [tagIt("z1", "twice")] }], no: [tagIt("z2", "once")] };
+    const jid = await mkj("Two splits", { tag: "BP2", steps: [ask, { id: "b", type: "buttons", hours: 24, paths: [{ id: "p1", label: "Book", steps: [again] }], no: [] }] });
+    const cid = await mkc("BP Six", "+97499920206", { tags: ["BP2"] });
+    await tick();
+    await react("reply", jid, cid, "97499920206");
+    const rec = await one(sql`select r.wa_message_id from campaign_recipients r join campaigns c on c.id = r.campaign_id where c.automation_id = ${jid} and r.contact_id = ${cid} limit 1`);
+    await events.handleWhatsAppEvent({ type: "inbound", phoneNumberId: "111", message: { id: `wamid.BP${++wamidSeq}`, from: "97499920206", context: { id: rec.wa_message_id }, type: "button", button: { text: "Book", payload: "Book" } } });
+    await tick();
+    assert.equal((await jEnrol(jid, cid)).status, "active", "the second split waits for a new tap");
+    await dueNow(jid);
+    await tick();
+    const tags = await contactTags(cid);
+    assert.ok(tags.includes("once") && !tags.includes("twice"), JSON.stringify(tags));
+    const wrong = await journeyActions.saveJourneyAction({ name: "Wrong button", activate: true, config: { enrolExisting: false, timezone: "UTC", tag: "BP3", steps: [ask, { id: "b", type: "buttons", hours: 24, paths: [{ id: "p1", label: "Buy", steps: [] }], no: [] }] } });
+    assert.match(wrong.error, /“Buy”/);
+    const none = await journeyActions.saveJourneyAction({ name: "No buttons", activate: true, config: { enrolExisting: false, timezone: "UTC", tag: "BP3", steps: [{ id: "a", type: "send", templateId: T.plain, mapping: {} }, split()] } });
+    assert.match(none.error, /reply button/);
+  });
+
+  // The name blank has its "If empty, use…" word: someone new has no name saved.
+  const hello = (id: string) => ({ ...JS(id), mapping: { "1": { type: "field", value: "first_name", fallback: "there" } } });
+  const onWord = (keywords: string[], over: Record<string, unknown> = {}) => ({ tag: "", start: { type: "message", keywords }, reentry: true, steps: [hello("a")], ...over });
+  const people = (digits: string) => q(sql`select id, name, phone, channel, external_user_id, wa_opt_in_status from contacts where team_id = ${TEAM_A} and regexp_replace(phone, '\\D', '', 'g') = ${digits}`);
+  const runs = async (jid: string, cid: string) => (await one(sql`select count(*)::int n from wa_automation_enrollments where automation_id = ${jid} and contact_id = ${cid}`)).n as number;
+  const later = (jid: string) => q(sql`update wa_automation_enrollments set enrolled_at = enrolled_at - interval '1 hour' where automation_id = ${jid}`);
+
+  await check("message start: a new person who types the word is saved once, not opted in, and answered", async () => {
+    await pauseAll();
+    const jid = await mkj("Price list", onWord(["price"]));
+    calls.length = 0;
+    await say("97499920301", "What is the PRICE?");
+    const [p] = await people("97499920301");
+    assert.deepEqual([p.phone, p.channel, p.external_user_id, p.wa_opt_in_status, p.name], ["97499920301", "whatsapp", "97499920301", "unknown", null]);
+    await say("97499920301", "price");
+    assert.equal(await runs(jid, p.id), 1, "asking again straight away does not start it twice");
+    await tick();
+    assert.equal(acceptedTo("97499920301"), 1);
+    assert.equal((await jEnrol(jid, p.id)).status, "completed");
+    await say("97499920302", "that is priceless");
+    assert.equal((await people("97499920302")).length, 0, "no match, nothing saved");
+  });
+
+  await check("message start: later it can start again, unless 'enter again' is off", async () => {
+    const [jid] = (await q(sql`select id from wa_automations where team_id = ${TEAM_A} and name = 'Price list'`)).map((r) => r.id);
+    const [p] = await people("97499920301");
+    await later(jid);
+    await say("97499920301", "price");
+    assert.equal(await runs(jid, p.id), 2);
+    await tick();
+    assert.equal(acceptedTo("97499920301"), 2, "the second answer really goes out");
+    await q(sql`update wa_automations set config = jsonb_set(config, '{reentry}', 'false') where id = ${jid}`);
+    await later(jid);
+    await say("97499920301", "price");
+    assert.equal(await runs(jid, p.id), 2);
+  });
+
+  await check("message start: existing contacts are reused; opted out, STOP, paused and list journeys never start", async () => {
+    await pauseAll();
+    const jid = await mkj("Menu", onWord(["menu"]));
+    const known = await mkc("Known", "+97499920303");
+    const gone = await mkc("Gone", "+97499920304", { status: "opted_out" });
+    await say("97499920303", "menu please");
+    await say("97499920304", "menu");
+    await say("97499920303", "stop");
+    assert.equal((await people("97499920303")).length, 1);
+    assert.equal(await runs(jid, known), 1);
+    assert.equal(await runs(jid, gone), 0);
+    await pauseAll();
+    await say("97499920305", "menu");
+    assert.equal((await people("97499920305")).length, 0);
+    const list = await mkj("A list one", { tag: "menu", steps: [JS("a")] });
+    await say("97499920303", "menu");
+    assert.equal(await runs(list, known), 0);
+    await events.handleWhatsAppEvent({ type: "inbound", phoneNumberId: "999", message: { from: "97499920306", type: "text", text: { body: "menu" } } });
+    assert.equal((await people("97499920306")).length, 0, "another number");
+  });
+
+  await check("message start: without marketing consent nothing goes out after 24 hours of silence", async () => {
+    await pauseAll();
+    const jid = await mkj("Course info", onWord(["course"], { steps: [hello("a"), { id: "w", type: "wait", hours: 48 }, hello("b")] }));
+    const optedIn = await mkc("Opted In", "+97499920308");
+    await say("97499920307", "course");
+    await say("97499920308", "course");
+    const [p] = await people("97499920307");
+    await tick();
+    assert.equal(await received(jid, p.id), 1);
+    await q(sql`update wa_automation_enrollments set enrolled_at = now() - interval '2 days' where automation_id = ${jid}`);
+    await dueNow(jid);
+    await tick();
+    assert.equal(await received(jid, p.id), 1);
+    assert.equal((await jEnrol(jid, p.id)).exit_reason, "no marketing consent");
+    assert.equal(await received(jid, optedIn), 2);
+  });
+
+  await check("message start: a name blank needs an 'If empty' word before it can be published", async () => {
+    await pauseAll();
+    const r = await journeyActions.saveJourneyAction({ name: "Bare name", activate: true, config: { enrolExisting: false, timezone: "UTC", ...onWord(["bare"], { steps: [JS("a")] }) } });
+    assert.match(r.error, /Message 1: Fill “If empty, use…” for blank \{\{1\}\}/);
+  });
+
+  await check("message start: two journeys on one number cannot share a word, and unsubscribe words are refused", async () => {
+    await pauseAll();
+    await mkj("Prices", onWord(["price"]));
+    const publish = (name: string, words: string[]) => journeyActions.saveJourneyAction({ name, activate: true, config: { enrolExisting: false, timezone: "UTC", ...onWord(words) } });
+    assert.match((await publish("Also prices", ["price list"])).error, /“price list” would also start your journey “Prices”/);
+    assert.match((await publish("Stopper", ["unsubscribe"])).error, /unsubscribe/);
+    const other = await publish("Offers", ["offer"]);
+    assert.equal(other.success, true, JSON.stringify(other));
+    const [mine] = await q(sql`select id, config from wa_automations where team_id = ${TEAM_A} and name = 'Prices' and status = 'active'`);
+    const again = await journeyActions.saveJourneyAction({ automationId: mine.id, name: "Prices", activate: true, config: mine.config });
+    assert.equal(again.success, true, "a journey does not clash with itself");
+    assert.deepEqual(mine.config.start, { type: "message", keywords: ["price"] });
+    await pauseAll();
   });
 
 }

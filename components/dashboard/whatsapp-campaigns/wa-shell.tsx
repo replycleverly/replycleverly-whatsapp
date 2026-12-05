@@ -36,8 +36,8 @@ const STEPS: Step[] = [
   { href: `${BASE}/campaigns`, label: "Campaigns", hint: "Send and see results", icon: Megaphone, num: 3, also: [`${BASE}/campaign-wizard`] },
   {
     href: `${BASE}/automations`,
-    label: "Automations",
-    hint: "Reminders, drips and journeys",
+    label: "Journey Builder",
+    hint: "Automatic messages",
     icon: Workflow,
     num: 4,
     also: [`${BASE}/reminder-wizard`, `${BASE}/drip-wizard`, `${BASE}/journey-wizard`, `${BASE}/journeys`],

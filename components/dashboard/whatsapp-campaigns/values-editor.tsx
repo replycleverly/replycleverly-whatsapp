@@ -8,6 +8,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { fillBlanks } from "@/lib/whatsapp-campaigns/template-fill";
 import { summarizeComponents, type ComponentsSummary } from "@/lib/whatsapp-campaigns/template-schema";
 import {
   BUILT_IN_FIELDS,
@@ -57,7 +58,13 @@ export function TemplateSelect({
         </SelectContent>
       </Select>
       {chosen ? (
-        <p className="max-w-[520px] rounded-lg bg-muted/60 p-3 text-[13.5px]" dir="auto">{summarizeComponents(chosen.components).bodyText || "(No text: the template's own button or card is the message.)"}</p>
+        <>
+          <p className="max-w-[520px] rounded-lg bg-muted/60 p-3 text-[13.5px]" dir="auto">{summarizeComponents(chosen.components).bodyText || "(No text: the template's own button or card is the message.)"}</p>
+          <p className="max-w-[520px] text-[12.5px] text-muted-foreground">
+            WhatsApp approved these words, so they can&apos;t be edited here. To change them,{" "}
+            <a href="/dashboard/marketing/whatsapp/template-wizard" target="_blank" rel="noreferrer" className="font-semibold text-[var(--accent)] hover:underline">make a new template</a>.
+          </p>
+        </>
       ) : null}
       {hidden > 0 ? (
         <p className="max-w-[520px] text-[12.5px] text-muted-foreground">
@@ -102,13 +109,19 @@ export function TemplateValuesEditor({
   if (slots.length === 0 && !hasMedia) {
     return <p className="text-sm text-muted-foreground">This template has nothing to fill in - everyone gets exactly the same message.</p>;
   }
+  const hasBlanks = /\{\{\s*\d+\s*\}\}/.test(summary.bodyText ?? "");
   return (
     <div className="space-y-3">
+      {hasBlanks ? (
+        <p className="text-[13px]">
+          <b>Fill in the blanks.</b> {"{{1}}, {{2}}"} are gaps in the message. For each one, pick a customer detail (each person sees their own) or type the same text for everyone.
+        </p>
+      ) : null}
       {slots.map((s) => {
         const src = mapping[s.key];
         return (
           <div key={s.key} className="rounded-xl border border-border p-3.5">
-            <div className="mb-2 text-[13.5px] font-semibold">{s.label}{s.optional ? <span className="ml-1.5 text-[12px] font-normal text-muted-foreground">(optional)</span> : null}</div>
+            <div className="mb-2 text-[13.5px] font-semibold">{s.kind === "body" ? `Blank {{${s.key}}}` : s.label}{s.optional ? <span className="ml-1.5 text-[12px] font-normal text-muted-foreground">(optional)</span> : null}</div>
             {s.kind === "expiry" ? (
               <>
                 <input
@@ -141,7 +154,7 @@ export function TemplateValuesEditor({
             ) : (
               <div className="flex flex-wrap items-center gap-2">
                 <Select value={src?.type === "text" ? "__text" : src?.value || ""} onValueChange={(v) => set(s.key, v === "__text" ? { type: "text", value: "" } : { type: "field", value: v })}>
-                  <SelectTrigger className="dashboard-input h-10 w-[230px]"><SelectValue placeholder="Choose…" /></SelectTrigger>
+                  <SelectTrigger className="dashboard-input h-10 w-[230px]"><SelectValue placeholder="What goes here?" /></SelectTrigger>
                   <SelectContent>
                     {options.map((o) => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}
                     <SelectItem value="__text">Fixed text for everyone…</SelectItem>
@@ -157,6 +170,12 @@ export function TemplateValuesEditor({
           </div>
         );
       })}
+      {hasBlanks ? (
+        <div className="max-w-[520px] rounded-xl bg-[var(--accent-soft)] p-3.5">
+          <div className="mb-1 text-[12.5px] font-semibold text-muted-foreground">The customer will read</div>
+          <p className="whitespace-pre-wrap break-words text-[13.5px]" dir="auto">{fillBlanks(summary.bodyText, mapping)}</p>
+        </div>
+      ) : null}
       {hasMedia ? (
         <div className={cn("rounded-xl border border-border p-3.5")}>
           <div className="mb-2 text-[13.5px] font-semibold">Header {summary.headerFormat.toLowerCase()} (public https:// link)</div>

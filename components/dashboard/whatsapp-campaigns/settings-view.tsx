@@ -20,6 +20,7 @@ import { checkProfileInput, LOGO_MAX_BYTES, PROFILE_CATEGORIES, PROFILE_LIMITS }
 import { cn } from "@/lib/utils";
 
 import { WaPageHeader } from "./page-header";
+import { UnsubscribeCard, type UnsubscribeSettings } from "./unsubscribe-card";
 
 type Connection = { id: string; label: string; usable: boolean; problem: string | null };
 
@@ -53,9 +54,11 @@ export function WaSettingsView({
   connections,
   initial,
   alerts,
+  unsubscribe,
 }: {
   connections: Connection[];
   alerts: AlertSettingsView;
+  unsubscribe: UnsubscribeSettings;
   /** What the server already asked Meta for, so the page opens filled in. */
   initial: { settings: WaSettings } | { error: string } | null;
 }) {
@@ -83,6 +86,7 @@ export function WaSettingsView({
           <h2 className="font-display text-lg font-bold">Connect a WhatsApp number first</h2>
           <p className="mx-auto mt-1 max-w-md text-sm text-muted-foreground">{connections[0]?.problem ?? "WhatsApp isn't connected for this business yet. Connect it under Integrations."}</p>
         </div>
+        <div className="mt-4"><UnsubscribeCard initial={unsubscribe} /></div>
       </>
     );
   }
@@ -121,6 +125,8 @@ export function WaSettingsView({
           <AlertsCard initial={alerts} />
         </div>
       ) : null}
+
+      <div className="mt-4"><UnsubscribeCard initial={unsubscribe} /></div>
     </>
   );
 }

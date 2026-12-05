@@ -215,7 +215,7 @@ export function ReminderWizard({ templates, customFields, lists, initial }: Prop
               <dt className="text-muted-foreground">Who</dt><dd className="font-medium">{cfg.tags.length ? cfg.tags.join(", ") : "All opted-in contacts"}</dd>
             </dl>
           </StepCard>
-          <Alert><AlertTitle>How it works</AlertTitle><AlertDescription>Every minute the system checks whose date is today (or that many days ahead), then sends this template once to each opted-in customer. Customers who replied STOP never receive it. Meta bills each message to your WhatsApp account. Results appear on the Automations page.</AlertDescription></Alert>
+          <Alert><AlertTitle>How it works</AlertTitle><AlertDescription>Every minute the system checks whose date is today (or that many days ahead), then sends this template once to each opted-in customer. Customers who replied STOP never receive it. Meta bills each message to your WhatsApp account. Results appear on the Journey Builder page.</AlertDescription></Alert>
         </>
       ) : null}
     </WizardShell>

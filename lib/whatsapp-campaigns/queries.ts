@@ -118,5 +118,5 @@ export async function getApprovedTemplates(teamId: string) {
   const rows = await getTemplatesForTeam(teamId);
   return rows
     .filter((t) => t.status === "APPROVED")
-    .map((t) => ({ id: t.id, name: t.name, language: t.language, category: t.category, components: t.components }));
+    .map((t) => ({ id: t.id, name: t.name, language: t.language, category: t.category, components: t.components, connectionId: t.connectionId }));
 }

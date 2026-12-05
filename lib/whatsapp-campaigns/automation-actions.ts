@@ -13,6 +13,8 @@ import {
   type ReminderConfig,
 } from "./automation-config";
 import { checkStep } from "./automation-checks";
+import { checkJourney } from "./journey-check";
+import type { JourneyConfig } from "./journey-config";
 import { cleanTagList } from "./csv";
 import { requireWaAccess, type ActionResult } from "./guard";
 import { MAX_CUSTOM_REPLY } from "./unsubscribe";
@@ -130,6 +132,10 @@ export async function setAutomationStatusAction(id: string, status: "active" | "
   const a = await owned(g.ctx.teamId, id);
   if (!a) return { error: "That automation wasn't found." };
   if (a.status === "draft" && status === "paused") return { error: "It hasn't been switched on yet." };
+  if (a.kind === "journey" && status === "active") {
+    const checked = await checkJourney(g.ctx.teamId, a.config as unknown as JourneyConfig, a.id);
+    if ("error" in checked) return checked;
+  }
   await getDb()
     .update(waAutomations)
     .set({ status, activatedAt: status === "active" ? (a.activatedAt ?? sql`now()`) : a.activatedAt, updatedAt: new Date() })

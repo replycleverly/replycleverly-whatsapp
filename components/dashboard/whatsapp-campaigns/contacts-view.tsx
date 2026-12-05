@@ -69,10 +69,21 @@ type Props = {
   filters: { q: string; tag: string; status: string };
 };
 
+/** The dates the ready-made journeys use. The key is the column name in a CSV file. */
+const DATE_FIELDS = [
+  ["birthday", "Birthday"],
+  ["anniversary", "Anniversary"],
+  ["appointment_date", "Appointment"],
+  ["service_date", "Service due"],
+  ["renewal_date", "Renewal"],
+  ["due_date", "Payment due"],
+  ["expiry_date", "Expiry"],
+] as const;
+
 const SAMPLE_CSV =
-  "name,phone,tags,opted_in,opt_in_source,plan\n" +
-  'Sara Ali,+97455123456,"vip;doha",yes,Website form,Gold\n' +
-  "Omar Khan,+971501234567,doha,yes,Asked in store,Silver\n";
+  `name,phone,tags,opted_in,opt_in_source,${DATE_FIELDS.map(([k]) => k).join(",")},plan\n` +
+  'Sara Ali,+97455123456,"vip;doha",yes,Website form,31/12/1990,15/06/2020,10/01/2027,,01/03/2027,,,Gold\n' +
+  "Omar Khan,+971501234567,doha,yes,Asked in store,15/06/1985,,,20/02/2027,,05/01/2027,30/04/2027,Silver\n";
 
 function StatusBadge({ c }: { c: ContactRowView }) {
   const map = {
@@ -355,15 +366,14 @@ function SourceDialog({
 
 /* ───────────── add one contact ───────────── */
 
-function AddDialog({ open, onOpenChange, onDone }: { open: boolean; onOpenChange: (o: boolean) => void; onDone: () => void }) {
+export function AddDialog({ open, onOpenChange, onDone }: { open: boolean; onOpenChange: (o: boolean) => void; onDone: () => void }) {
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [tagText, setTagText] = useState("");
   const [consent, setConsent] = useState<"yes" | "no" | "">("");
   const [source, setSource] = useState("");
   const [dial, setDial] = useState("");
-  const [birthday, setBirthday] = useState("");
-  const [renewal, setRenewal] = useState("");
+  const [dates, setDates] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
@@ -372,18 +382,18 @@ function AddDialog({ open, onOpenChange, onDone }: { open: boolean; onOpenChange
       setError(null);
       const r = await addWaContactAction({
         name, phone, tags: tagText.split(/[,;]/), optedIn: consent === "" ? null : consent === "yes", source, defaultDial: dial,
-        dates: { birthday, renewal_date: renewal },
+        dates,
       });
       if ("error" in r) return setError(r.error);
       toast.success("Contact added.");
-      setName(""); setPhone(""); setTagText(""); setConsent(""); setSource(""); setBirthday(""); setRenewal("");
+      setName(""); setPhone(""); setTagText(""); setConsent(""); setSource(""); setDates({});
       onOpenChange(false);
       onDone();
     });
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
+      <DialogContent className="max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Add a contact</DialogTitle>
           <DialogDescription>Add one customer and record whether they agreed to receive WhatsApp marketing.</DialogDescription>
@@ -395,10 +405,11 @@ function AddDialog({ open, onOpenChange, onDone }: { open: boolean; onOpenChange
           <Input className="dashboard-input" value={tagText} onChange={(e) => setTagText(e.target.value)} placeholder="Lists / tags, separated by commas (optional)" />
           <div className="rounded-xl border border-border p-3">
             <div className="mb-0.5 text-[13.5px] font-semibold">Dates for automatic reminders (optional)</div>
-            <p className="mb-2 text-[12.5px] text-muted-foreground">Used by Automations → Date reminders, e.g. birthday wishes or renewal notices.</p>
+            <p className="mb-2 text-[12.5px] text-muted-foreground">Used by Journey Builder → date starts, e.g. birthday wishes or renewal notices.</p>
             <div className="grid grid-cols-2 gap-2">
-              <label className="text-[12.5px] text-muted-foreground">Birthday<input type="date" className="dashboard-input mt-1 block h-10 w-full rounded-lg px-3 text-[14px] text-foreground" value={birthday} onChange={(e) => setBirthday(e.target.value)} /></label>
-              <label className="text-[12.5px] text-muted-foreground">Renewal / appointment<input type="date" className="dashboard-input mt-1 block h-10 w-full rounded-lg px-3 text-[14px] text-foreground" value={renewal} onChange={(e) => setRenewal(e.target.value)} /></label>
+              {DATE_FIELDS.map(([key, label]) => (
+                <label key={key} className="text-[12.5px] text-muted-foreground">{label}<input type="date" className="dashboard-input mt-1 block h-10 w-full rounded-lg px-3 text-[14px] text-foreground" value={dates[key] ?? ""} onChange={(e) => setDates((d) => ({ ...d, [key]: e.target.value }))} /></label>
+              ))}
             </div>
           </div>
           <div className="rounded-xl border border-border p-3">
@@ -430,7 +441,7 @@ function AddDialog({ open, onOpenChange, onDone }: { open: boolean; onOpenChange
 
 /* ───────────── CSV import ───────────── */
 
-function ImportDialog({ open, onOpenChange, onDone, existingLists }: { open: boolean; onOpenChange: (o: boolean) => void; onDone: () => void; existingLists: string[] }) {
+export function ImportDialog({ open, onOpenChange, onDone, existingLists }: { open: boolean; onOpenChange: (o: boolean) => void; onDone: () => void; existingLists: string[] }) {
   const [csv, setCsv] = useState("");
   const [fileName, setFileName] = useState("");
   const [allOptedIn, setAllOptedIn] = useState(false);

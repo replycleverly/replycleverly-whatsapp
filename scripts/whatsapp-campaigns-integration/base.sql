@@ -30,6 +30,18 @@ CREATE TABLE public.contacts (
 );
 CREATE UNIQUE INDEX uq_contacts_team_email ON public.contacts (team_id, email) WHERE email IS NOT NULL AND is_deleted = false;
 
+CREATE TYPE public.alert_type_enum AS ENUM ('TICKET_RAISED','HUMAN_REQUESTED','ANGRY_CUSTOMER','SLA_BREACH','NEW_REVIEW','OTHER','BOOKING_CONFIRMED','BOOKING_RESCHEDULED','BOOKING_CANCELLED');
+CREATE TYPE public.alert_severity_enum AS ENUM ('INFO','WARNING','CRITICAL');
+CREATE TABLE public.alerts (
+  id uuid PRIMARY KEY DEFAULT public.uuid_generate_v7(),
+  team_id uuid NOT NULL REFERENCES public.teams(id) ON DELETE CASCADE,
+  type public.alert_type_enum NOT NULL, severity public.alert_severity_enum NOT NULL DEFAULT 'INFO',
+  title text NOT NULL, body text, conversation_id uuid, ticket_id uuid,
+  contact_id uuid REFERENCES public.contacts(id) ON DELETE SET NULL,
+  is_read boolean NOT NULL DEFAULT false, read_at timestamptz, metadata jsonb NOT NULL DEFAULT '{}',
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
 CREATE TYPE public.campaign_channel_enum AS ENUM ('SMS','WHATSAPP','EMAIL');
 CREATE TYPE public.campaign_status_enum AS ENUM ('DRAFT','SCHEDULED','SENDING','SENT','PAUSED','FAILED');
 CREATE TABLE public.campaigns (

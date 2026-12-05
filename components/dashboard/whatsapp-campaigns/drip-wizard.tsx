@@ -206,7 +206,7 @@ export function DripWizard({ templates, customFields, lists, initial }: Props) {
               ))}
             </ol>
           </StepCard>
-          <Alert><AlertTitle>Good to know</AlertTitle><AlertDescription>Customers who opted out never receive it. Meta bills each message to your WhatsApp account. Each message in the sequence has its own report, linked from the Automations page.</AlertDescription></Alert>
+          <Alert><AlertTitle>Good to know</AlertTitle><AlertDescription>Customers who opted out never receive it. Meta bills each message to your WhatsApp account. Each message in the sequence has its own report, linked from the Journey Builder page.</AlertDescription></Alert>
         </>
       ) : null}
     </WizardShell>

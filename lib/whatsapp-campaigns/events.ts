@@ -9,6 +9,7 @@ import { decideStatus, timestampColumns } from "./engine";
 import { classifyOptOut } from "./opt-out";
 import { classifySendError } from "./send-errors";
 import { recordFlowResponse } from "./flow-responses";
+import { enrolFromMessage } from "./journeys";
 import { describeOrder, recordRecipientEvent, type InboundOrder } from "./recipient-events";
 import { sendOwnerAlert } from "./alerts";
 import { refreshCampaignStats } from "./sender";
@@ -300,6 +301,11 @@ async function handleInbound(phoneNumberId: string, m: InboundMessage): Promise<
       returning r.campaign_id as "campaignId"
     `)) as unknown as { campaignId: string }[];
     skipped.forEach((x) => touched.add(x.campaignId));
+  }
+
+  // A journey may start with a word the customer types. Never for a STOP.
+  if (!stop && m.type === "text" && m.text?.body) {
+    await enrolFromMessage({ teamId, connectionId: conn.connectionId, digits, text: m.text.body });
   }
 
   for (const id of touched) await refreshCampaignStats(id);

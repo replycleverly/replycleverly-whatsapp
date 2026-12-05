@@ -69,7 +69,7 @@ export function FlowsList({ items }: { items: FlowListItem[] }) {
   return (
     <>
       <WaPageHeader
-        title="Forms"
+        title="WhatsApp Flows"
         description="Build a short form that opens inside WhatsApp (sign-up, booking, survey). Send it in a template and see the answers in the campaign report."
         actions={
           <>

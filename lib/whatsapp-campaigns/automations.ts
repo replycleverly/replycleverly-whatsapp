@@ -191,7 +191,7 @@ export async function runAutomations(now = new Date()): Promise<AutomationRunSum
   await runReminders(now, out);
   await runDrips(out);
   try {
-    const j = await runJourneys();
+    const j = await runJourneys(now);
     out.journeysEnrolled = j.enrolled;
     out.journeysAdvanced = j.advanced;
     out.journeysExited = j.exited;

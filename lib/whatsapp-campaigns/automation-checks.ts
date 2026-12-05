@@ -6,7 +6,7 @@ import { getDb } from "@/lib/db";
 import { waTemplates } from "@/lib/db/schema";
 
 import { summarizeComponents } from "./template-schema";
-import { mappingSlots, type VariableMapping } from "./variables";
+import { mappingSlots, parseProductSections, type VariableMapping } from "./variables";
 
 /** Checks shared by drips and journeys before a message step is saved. */
 
@@ -25,6 +25,8 @@ export async function checkStep(
   templateId: string,
   mapping: VariableMapping,
   headerMediaUrl: string | undefined,
+  /** Journeys may send carousel and catalogue templates: their pictures and products are chosen on the card. */
+  allow: { cards?: boolean } = {},
 ): Promise<{ error: string } | { connectionId: string }> {
   const [t] = await getDb()
     .select()
@@ -35,10 +37,10 @@ export async function checkStep(
   if (t.status !== "APPROVED") return { error: `${label}: only approved templates can be automated. Wait for Meta to approve it.` };
   const summary = summarizeComponents(t.components);
   if (summary.unsupportedReason) return { error: `${label}: ${summary.unsupportedReason}` };
-  if (summary.buttons.some((b) => b.type === "CATALOG" || b.type === "MPM")) {
+  if (!allow.cards && summary.buttons.some((b) => b.type === "CATALOG" || b.type === "MPM")) {
     return { error: `${label}: catalog and multi-product templates need products chosen for each send, so they can't be used in automations yet. Send them from a campaign.` };
   }
-  if (summary.lto || summary.carousel) {
+  if (summary.lto || (!allow.cards && summary.carousel)) {
     return { error: `${label}: offer and carousel templates have an end date or fixed pictures per send, so they can't be used in automations. Use a normal message template.` };
   }
   for (const s of mappingSlots(summary)) {
@@ -47,7 +49,11 @@ export async function checkStep(
       if (s.optional) continue;
       return { error: `${label}: choose a value for “${s.label}”.` };
     }
-    if (s.kind === "link" && !httpsOk(v)) return { error: `${label}: “${s.label}” needs a full address starting with https://` };
+    if ((s.kind === "link" || s.kind === "cardmedia") && !httpsOk(v)) return { error: `${label}: “${s.label}” needs a full address starting with https://` };
+    if (s.kind === "sections") {
+      const parsed = parseProductSections(v);
+      if (!parsed.ok) return { error: `${label}: ${parsed.error}` };
+    }
   }
   if (["IMAGE", "VIDEO", "DOCUMENT"].includes(summary.headerFormat) && !httpsOk(headerMediaUrl)) {
     return { error: `${label}: this template has a ${summary.headerFormat.toLowerCase()} header - paste the https:// link to the file.` };

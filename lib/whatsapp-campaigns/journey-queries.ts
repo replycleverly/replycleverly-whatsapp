@@ -75,7 +75,10 @@ export async function getJourneyReport(teamId: string, id: string): Promise<Jour
   for (const r of camps as unknown as Record<string, unknown>[]) {
     const key = String(r.key ?? "");
     if (!key.startsWith("node-")) continue;
-    messages[key.slice(5)] = { campaignId: String(r.id), sent: n(r.sent), delivered: n(r.delivered), read: n(r.read), clicked: n(r.clicked), replied: n(r.replied), failed: n(r.failed) };
+    // One campaign per run ("node-a@2026-12-31", "node-a~1"): add them up per message, linking the latest.
+    const m = (messages[key.slice(5).split(/[@~]/)[0]] ??= { campaignId: "", sent: 0, delivered: 0, read: 0, clicked: 0, replied: 0, failed: 0 });
+    if (String(r.id) > m.campaignId) m.campaignId = String(r.id);
+    for (const k of ["sent", "delivered", "read", "clicked", "replied", "failed"] as const) m[k] += n(r[k]);
   }
 
   const p = (people as unknown as Record<string, unknown>[])[0] ?? {};

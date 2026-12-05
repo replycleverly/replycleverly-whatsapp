@@ -155,7 +155,7 @@ export function TemplatesList({ items: allItems }: { items: TemplateListItem[] }
               Template library
             </Link>
             <Link href="/dashboard/marketing/whatsapp/flows" className="btn-secondary">
-              Forms (Flows)
+              WhatsApp Flows (forms)
             </Link>
             <Link href="/dashboard/marketing/whatsapp/template-wizard" className="btn-accent">
               <Plus className="size-3.5" aria-hidden />

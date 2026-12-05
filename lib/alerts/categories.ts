@@ -129,6 +129,11 @@ export function conversationHref(conversationId: string | null): string {
     : base;
 }
 
+function readJourneyId(metadata: unknown): string | null {
+  const m = metadata as { from?: unknown; automationId?: unknown } | null;
+  return m?.from === "WhatsApp journey" && typeof m.automationId === "string" ? m.automationId : null;
+}
+
 export function targetForAlert(alert: AlertRow): AlertTarget {
   const category = categoryForAlertType(alert.type);
   const reviewId = readReviewId(alert.metadata);
@@ -172,6 +177,16 @@ export function targetForAlert(alert: AlertRow): AlertTarget {
       viewHref: ticketHref(alert.ticketId),
       replyHref: chat,
       conversationHref: chat,
+    };
+  }
+
+  // "Tell my team" from a WhatsApp journey: its report lists the customer.
+  const journeyId = readJourneyId(alert.metadata);
+  if (journeyId) {
+    return {
+      viewHref: `/dashboard/marketing/whatsapp/journeys/${encodeURIComponent(journeyId)}`,
+      replyHref: null,
+      conversationHref: null,
     };
   }
 
